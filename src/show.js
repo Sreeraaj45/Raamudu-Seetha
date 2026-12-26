@@ -14,15 +14,16 @@ export function dealShow(ids, names, random = Math.random) {
   return Object.fromEntries(ids.map((id, i) => [id, deck.slice(i * 4, i * 4 + 4)]))
 }
 
-export const canShow = hand => hand?.length === 4 && hand.every(c => c === hand[0])
+export const canShow = hand => {
+  const counts = {}
+  for (const card of hand || []) counts[card] = (counts[card] || 0) + 1
+  return Object.values(counts).some(n => n >= 4)
+}
 
-export function passShow(hands, order, picks) {
+export function passOne(hands, order, fromId, index) {
   const next = Object.fromEntries(order.map(id => [id, [...hands[id]]]))
-  const incoming = Object.fromEntries(order.map(id => [id, []]))
-  order.forEach((id, i) => {
-    const card = next[id].splice(picks[id], 1)[0]
-    incoming[order[(i + 1) % order.length]].push(card)
-  })
-  for (const id of order) next[id].push(...incoming[id])
+  const at = order.indexOf(fromId)
+  const [card] = next[fromId].splice(index, 1)
+  next[order[(at + 1) % order.length]].push(card)
   return next
 }

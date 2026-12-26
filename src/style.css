@@ -56,3 +56,70 @@ select{font:700 18px 'Baloo Tammudu 2',sans-serif;border-radius:14px;min-height:
 .gamechit small{font-weight:500;line-height:1.3}
 .fan{width:108px;display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .fan span{background:#fff;border:2px solid #ffb627;border-radius:8px;min-height:36px;display:grid;place-items:center;font-size:13px;font-weight:800}
+body:has(.showdesk),body:has(.rotategate){background:#0e1016}
+.showdesk{max-width:1100px;width:100%;min-height:100dvh;box-sizing:border-box;padding:max(12px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));gap:10px;background:#0e1016;color:#f4f5f7;font-family:'Plus Jakarta Sans',sans-serif}
+.deskhead,.deskbrand,.desktools,.deskacts,.desksetup,.seattop,.tablemid,.deskhand{display:flex;align-items:center}
+.deskhead{justify-content:space-between;gap:10px}
+.deskbrand{gap:10px}
+.deskbrand i{width:14px;height:20px;border-radius:4px;background:#6d5dfc;transform:rotate(-10deg);display:block}
+.deskbrand b{font-weight:800;letter-spacing:3px}
+.desktools{gap:8px}
+.deskhead span,.desklink,.deskback{font:600 13px 'Plus Jakarta Sans',sans-serif;color:#9aa1b1;border:1px solid #2a2f3c;border-radius:20px;padding:5px 12px;background:transparent;min-height:0}
+.deskback,.desklink{color:#f4f5f7}
+.desknote,.desknames{color:#9aa1b1;font-size:14px;font-weight:500}
+.seattop{justify-content:center;gap:12px;flex-wrap:wrap;min-height:8px}
+.tablemid{justify-content:space-between;gap:12px;flex:1}
+.seatside{width:min(250px,28vw);display:flex;flex-direction:column;gap:8px}
+.seat{display:flex;gap:10px;align-items:center;background:#171a22;border:1px solid #2a2f3c;border-radius:16px;padding:8px 12px;text-align:left}
+.seat.you{border-color:#6d5dfc}
+.seat.out{opacity:.55}
+.seat b{width:34px;height:34px;border-radius:50%;background:#2a2f3c;display:flex;align-items:center;justify-content:center;font-size:14px;flex:none}
+.seat span{flex:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.seat small{font-size:13px;font-weight:600;white-space:nowrap}
+.seat .good{color:#34d399}
+.seat .wait{color:#fbbf24}
+.seat .mute{color:#9aa1b1}
+.tablefelt{width:min(460px,46vw);min-height:min(220px,36vh);border-radius:120px;border:10px solid #2a2f3c;background:radial-gradient(#24283a,#171a22);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px;box-sizing:border-box}
+.tablefelt h1{margin:0;font-size:22px;line-height:1.25;letter-spacing:-.5px;font-weight:800}
+.tablefelt p{color:#9aa1b1;font-size:14px;margin-top:4px;font-weight:500}
+.tablefelt strong{color:#fbbf24;font-size:28px;margin-top:6px}
+.deskhand{justify-content:center;gap:12px;flex-wrap:wrap}
+.deskhand.many{gap:8px}
+.deskhand.many .deskchit,.showdesk .deskhand.many .deskchit{width:min(140px,17vw)}
+.deskchit{width:min(163px,22vw);height:min(132px,28vh);min-height:0;box-sizing:border-box;padding:12px;display:flex;flex-direction:column;justify-content:space-between;background:linear-gradient(160deg,#fff,#eceef4);border:0;border-radius:14px;box-shadow:0 8px 18px #0008;color:#151823}
+.deskchit i{width:28px;height:5px;border-radius:3px;background:#6d5dfc;display:block}
+.deskchit.odd i{background:#d97706}
+.deskchit b{font-size:clamp(16px,2.4vw,22px);font-weight:800;text-align:center;line-height:1.15}
+.deskchit small{font-size:10px;letter-spacing:3px;color:#6d5dfc;text-align:right;font-weight:700}
+.deskchit.odd small{color:#d97706}
+.deskchit.on{outline:3px solid #6d5dfc;outline-offset:3px;transform:translateY(-6px)}
+.deskacts{justify-content:center;gap:12px;flex-wrap:wrap}
+.showdesk button{font:700 16px 'Plus Jakarta Sans',sans-serif;border-radius:14px;height:50px;min-height:50px;padding:0 22px;border:1px solid #6d5dfc;background:#6d5dfc;color:#fff}
+.showdesk .deskback,.showdesk .desklink{height:auto;min-height:0;padding:5px 12px;border-radius:20px;border:1px solid #2a2f3c;background:transparent;color:#f4f5f7;font:600 13px 'Plus Jakarta Sans',sans-serif}
+.showdesk button:disabled{background:#171a22;color:#6b7280;border-color:#2a2f3c;opacity:1}
+.showdesk .deskghost,.showdesk .deskreact:disabled{background:#171a22;color:#6b7280;border-color:#2a2f3c}
+.showdesk .deskreact{min-width:160px;height:56px;font-size:22px;letter-spacing:1px}
+.showdesk .deskchit{height:min(132px,28vh);min-height:0;padding:12px;background:linear-gradient(160deg,#fff,#eceef4);border:0;color:#151823}
+.desksetup{justify-content:center;gap:10px;flex-wrap:wrap}
+.desksetup label{color:#f4f5f7;font-size:13px;gap:4px}
+.showdesk select,.showdesk input{min-height:44px;height:44px;border-radius:12px;border:1px solid #2a2f3c;background:#171a22;color:#f4f5f7;font:600 15px 'Plus Jakarta Sans',sans-serif}
+.rotategate{position:fixed;inset:0;z-index:20;background:#0e1016;color:#f4f5f7;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:28px;text-align:center;font-family:'Plus Jakarta Sans',sans-serif}
+.rotategate h1{font-size:32px;font-weight:800;margin:0}
+.rotategate p{color:#9aa1b1;max-width:280px;font-weight:500}
+.rotategate button{font:700 16px 'Plus Jakarta Sans',sans-serif;border:0;border-radius:14px;background:#6d5dfc;color:#fff;min-height:50px;padding:0 22px}
+.phoneflip{width:46px;height:78px;border:3px solid #6d5dfc;border-radius:12px;margin-bottom:8px;animation:turnphone 1.6s ease-in-out infinite}
+@keyframes turnphone{50%{transform:rotate(90deg)}}
+@media (prefers-reduced-motion:reduce){.phoneflip{animation:none;transform:rotate(90deg)}}
+@media (max-height:520px){
+  .showdesk{padding:8px 12px;gap:6px}
+  .seat{padding:6px 8px;border-radius:12px}
+  .seat b{width:28px;height:28px;font-size:12px}
+  .seat span,.seat small{font-size:12px}
+  .tablefelt{min-height:120px;border-width:7px;border-radius:80px;padding:10px}
+  .tablefelt h1{font-size:16px}
+  .tablefelt p{font-size:12px}
+  .deskchit,.showdesk .deskchit{height:92px;padding:8px}
+  .deskchit b{font-size:16px}
+  .showdesk button{height:42px;min-height:42px;font-size:14px;padding:0 16px}
+  .deskhead span,.desklink,.deskback{padding:4px 8px}
+}

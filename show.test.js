@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert'
 import CATS from './src/show-categories.js'
-import { dealShow, canShow, passShow } from './src/show.js'
+import { dealShow, canShow, passOne } from './src/show.js'
 
 test('SHOW has 20 categories of 15 names', () => {
   assert.equal(Object.keys(CATS).length, 20)
@@ -16,16 +16,18 @@ test('deal gives four chits each', () => {
 
 test('SHOW needs four matching chits', () => {
   assert.equal(canShow(['Kohli', 'Kohli', 'Kohli', 'Kohli']), true)
+  assert.equal(canShow(['Kohli', 'Kohli', 'Kohli', 'Kohli', 'Dhoni']), true)
   assert.equal(canShow(['Kohli', 'Kohli', 'Kohli', 'Dhoni']), false)
 })
 
-test('passed chits move clockwise', () => {
-  const next = passShow(
+test('one player passes clockwise to the next', () => {
+  const next = passOne(
     { a: ['A', 'B', 'C', 'D'], b: ['E', 'F', 'G', 'H'], c: ['I', 'J', 'K', 'L'] },
     ['a', 'b', 'c'],
-    { a: 0, b: 1, c: 2 },
+    'a',
+    0,
   )
-  assert.deepEqual(next.a, ['B', 'C', 'D', 'K'])
-  assert.deepEqual(next.b, ['E', 'G', 'H', 'A'])
-  assert.deepEqual(next.c, ['I', 'J', 'L', 'F'])
+  assert.deepEqual(next.a, ['B', 'C', 'D'])
+  assert.deepEqual(next.b, ['E', 'F', 'G', 'H', 'A'])
+  assert.deepEqual(next.c, ['I', 'J', 'K', 'L'])
 })

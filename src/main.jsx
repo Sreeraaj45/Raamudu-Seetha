@@ -43,13 +43,47 @@ function Scoreboard({ players, me }) {
     </li>)}</ol>
 }
 
-function ShowTable({ players, me, hostId, phase }) {
-  const status = p => !p.online ? 'Offline' : p.out ? 'Out' : phase === 'lobby' ? (p.ready || p.id === hostId ? 'Ready' : 'Waiting') : phase === 'play' ? (p.picked ? 'Selected' : 'Choosing') : phase === 'react' ? (p.reacted ? 'Reacted' : 'Waiting') : 'In'
-  return <ul className="showlist">{players.map(p =>
-    <li key={p.id} className={p.id === me ? 'you' : ''}>
-      <span>{p.name}{p.id === me ? ' · you' : ''}{p.id === hostId ? ' · host' : ''}</span>
-      <small>{status(p)}</small>
-    </li>)}</ul>
+function usePortrait() {
+  const read = () => window.matchMedia('(orientation: portrait)').matches
+  const [portrait, setPortrait] = useState(read)
+  useEffect(() => {
+    const mq = window.matchMedia('(orientation: portrait)')
+    const on = () => setPortrait(mq.matches)
+    mq.addEventListener('change', on)
+    return () => mq.removeEventListener('change', on)
+  }, [])
+  return portrait
+}
+
+function seatStatus(p, hostId, phase, turn) {
+  if (!p.online) return 'Offline'
+  if (p.out) return 'Out'
+  if (phase === 'lobby') return p.ready || p.id === hostId ? 'Ready' : 'Waiting'
+  if (phase === 'play') return p.id === turn ? 'Passing' : 'Waiting'
+  if (phase === 'react') return p.reacted ? 'Reacted' : 'Waiting'
+  return 'In'
+}
+
+function placeSeats(others) {
+  const n = others.length
+  if (n <= 1) return { left: [], top: others, right: [] }
+  if (n === 2) return { left: [others[0]], top: [], right: [others[1]] }
+  const side = Math.max(1, Math.round(n / 4))
+  return { left: others.slice(0, side), top: others.slice(side, n - side), right: others.slice(n - side) }
+}
+
+function Seat({ player, hostId, phase, me, turn }) {
+  const status = seatStatus(player, hostId, phase, turn)
+  const tone = status === 'Passing' || status === 'Ready' || status === 'Reacted' ? 'good' : status === 'Waiting' ? 'wait' : 'mute'
+  return <div className={'seat' + (player.id === me ? ' you' : '') + (player.out ? ' out' : '')}>
+    <b>{player.name.slice(0, 1).toUpperCase()}</b>
+    <span>{player.name}{player.id === me ? ' · you' : ''}</span>
+    <small className={tone}>● {status}</small>
+  </div>
+}
+
+function SeatRow({ players, hostId, phase, me, turn }) {
+  return players.map(p => <Seat key={p.id} player={p} hostId={hostId} phase={phase} me={me} turn={turn} />)
 }
 
 function App() {
@@ -66,6 +100,8 @@ function App() {
   const [custom, setCustom] = useState('')
   const [game, setGame] = useState('')
   const [wantCustom, setWantCustom] = useState(false)
+  const [slot, setSlot] = useState(null)
+  const portrait = usePortrait()
   const room = useRef(null)
   const viewRef = useRef(null)
   const expired = useRef('')
@@ -86,14 +122,14 @@ function App() {
     if (history.state?.rs) history.replaceState(null, '', location.pathname + location.search)
   }
 
-  useEffect(() => { setChitOpen(null); setPicked(null); setError('') }, [view?.round, view?.phase, view?.game])
+  useEffect(() => { setChitOpen(null); setPicked(null); setSlot(null); setError('') }, [view?.round, view?.phase, view?.game, view?.picked, view?.hand?.join('|')])
   useEffect(() => {
     const ticking = view?.deadline && (view.phase === 'play' || view.phase === 'react')
     if (!ticking) { setLeft(null); return }
     const tick = () => {
       const secs = Math.max(0, Math.ceil((new Date(view.deadline).getTime() - Date.now()) / 1000))
       setLeft(secs)
-      const key = view.code + ':' + view.phase + ':' + view.round
+      const key = view.code + ':' + view.phase + ':' + view.round + ':' + view.deadline
       if (secs === 0 && expired.current !== key) {
         expired.current = key
         if (view.game === 'show') room.current?.pulse?.()
@@ -190,6 +226,116 @@ function App() {
   const categories = view.showCategories?.length ? view.showCategories : Object.keys(CATS)
   const hostId = view.host || (isHost ? me : null)
 
+  if (showGame) {
+    const others = (() => {
+      const i = players.findIndex(p => p.id === me)
+      if (i < 0) return players
+      return [...players.slice(i + 1), ...players.slice(0, i)]
+    })()
+    const seats = placeSeats(others)
+    const live = players.filter(p => !p.out)
+    const liveAt = live.findIndex(p => p.id === me)
+    const passTo = liveAt >= 0 && live.length ? live[(liveAt + 1) % live.length] : null
+    const counts = hand.reduce((all, name) => (all[name] = (all[name] || 0) + 1, all), {})
+    const chosen = slot != null ? hand[slot] : null
+    const myTurn = phase === 'play' && view.turn === me && !mine?.out
+    const turnPassTo = (() => {
+      const at = live.findIndex(p => p.id === view.turn)
+      return at >= 0 && live.length ? live[(at + 1) % live.length] : passTo
+    })()
+    const tableTitle = phase === 'result' ? (result?.winner ? `${nameOf(result.winner)} wins!` : `${nameOf(result?.loser)} is out`)
+      : mine?.out ? 'You’re out'
+      : phase === 'lobby' ? (view.showCategory || 'Animals')
+      : phase === 'react' ? `${nameOf(view.shower)} called SHOW`
+      : myTurn ? (chosen ? `Pass ${chosen}` : 'Choose a chit to pass')
+      : `${nameOf(view.turn) || 'Someone'} is passing`
+    const tableHint = phase === 'lobby' ? `${players.length} of ${SHOW_MAX} at the table`
+      : phase === 'react' ? (left != null ? `${left} seconds to react` : 'React now')
+      : phase === 'result' ? (result?.winner ? 'Last player at the table' : 'Next round deals one name fewer')
+      : mine?.out ? 'Watching the rest of the round'
+      : myTurn ? (turnPassTo ? `Clockwise to ${turnPassTo.name} ↻` : 'Pass clockwise')
+      : turnPassTo ? `Then clockwise to ${turnPassTo.name}`
+      : 'Wait for your turn'
+    const askRotate = () => {
+      const lock = screen.orientation?.lock?.bind(screen.orientation)
+      if (lock) lock('landscape').catch(() => {})
+    }
+    return <>
+      {portrait && <div className="rotategate" role="dialog" aria-modal="true" aria-labelledby="rotate-title">
+        <div className="phoneflip" aria-hidden="true" />
+        <h1 id="rotate-title">Rotate your phone</h1>
+        <p>Turn it sideways. Everyone plays SHOW at this table in landscape.</p>
+        <button type="button" onClick={askRotate}>I’ve rotated</button>
+      </div>}
+      <main className="showdesk">
+        <header className="deskhead">
+          <div className="deskbrand">
+            <button type="button" className="deskback" onClick={() => history.state?.rs ? history.back() : leave()}>Back</button>
+            <i aria-hidden="true" />
+            <b>SHOW</b>
+          </div>
+          <div className="desktools">
+            <button type="button" className="desklink" onClick={shareInvite}>{navigator.share ? 'Share' : 'Copy link'}</button>
+            <span>{phase === 'lobby' ? 'Lobby' : `Round ${round}`} · {view.code}</span>
+          </div>
+        </header>
+        {error && <p className="desknote" role="alert">{error}</p>}
+        {copied && <p className="desknote" role="status">{copied}</p>}
+        <div className="seattop"><SeatRow players={seats.top} hostId={hostId} phase={phase} me={me} turn={view.turn} /></div>
+        <div className="tablemid">
+          <div className="seatside">{seats.left.length ? <SeatRow players={seats.left} hostId={hostId} phase={phase} me={me} turn={view.turn} /> : others.length === 0 && mine ? <Seat player={mine} hostId={hostId} phase={phase} me={me} turn={view.turn} /> : null}</div>
+          <div className="tablefelt">
+            <h1>{tableTitle}</h1>
+            <p>{tableHint}</p>
+            {(phase === 'react' || phase === 'play') && left != null && <strong>{left}</strong>}
+          </div>
+          <div className="seatside">{seats.right.length ? <SeatRow players={seats.right} hostId={hostId} phase={phase} me={me} turn={view.turn} /> : null}</div>
+        </div>
+        {phase === 'lobby' && <>
+          {isHost ? <div className="desksetup">
+            <label>Category
+              <select value={wantCustom || view.showCategory === 'Custom' ? 'Custom' : (view.showCategory || 'Animals')} onChange={e => {
+                if (e.target.value === 'Custom') setWantCustom(true)
+                else { setWantCustom(false); room.current.showSetup(e.target.value, null) }
+              }}>
+                {categories.map(c => <option key={c}>{c}</option>)}
+                <option>Custom</option>
+              </select>
+            </label>
+            {(wantCustom || view.showCategory === 'Custom') && <>
+              <label>Custom names
+                <input value={custom} placeholder="Comma separated names" onChange={e => setCustom(e.target.value)} />
+              </label>
+              <button type="button" className="deskghost" onClick={() => room.current.showSetup(null, custom.split(','))}>Use custom names</button>
+            </>}
+          </div> : <p className="desknote">{view.showCategory || 'Animals'} · waiting to start</p>}
+          {view.showCategory === 'Custom' && <p className="desknames">{(view.showNames || []).join(', ')}</p>}
+          {view.showCategory !== 'Custom' && names.length > 0 && <p className="desknames">{names.slice(0, Math.max(players.length, SHOW_MIN)).join(', ')}</p>}
+        </>}
+        {phase === 'play' && !mine?.out && <div className={'deskhand' + (hand.length > 4 ? ' many' : '')}>{hand.map((card, i) =>
+          <button key={i + '-' + card} type="button" className={'deskchit' + (slot === i ? ' on' : '') + (counts[card] === 1 ? ' odd' : '')} disabled={!myTurn} aria-pressed={slot === i} onClick={() => setSlot(i)}>
+            <i />
+            <b>{card}</b>
+            <small>SHOW</small>
+          </button>)}</div>}
+        <div className="deskacts">
+          {phase === 'lobby' && (isHost
+            ? <button type="button" disabled={players.length < SHOW_MIN} onClick={() => room.current.showStart()}>{players.length < SHOW_MIN ? `Need ${SHOW_MIN} players` : 'Start game'}</button>
+            : <button type="button" onClick={() => room.current.showReady()}>{mine?.ready ? 'Not ready' : 'I’m ready'}</button>)}
+          {phase === 'play' && !mine?.out && <>
+            <button type="button" disabled={!myTurn || slot == null} onClick={() => room.current.showPick(slot)}>{!myTurn ? 'Wait for your turn' : chosen ? `Pass ${chosen}` : 'Pass a chit'}</button>
+            <button type="button" className="deskghost" disabled={!canShow(hand)} onClick={() => room.current.showCall()}>SHOW</button>
+          </>}
+          {phase === 'react' && !mine?.out && <button type="button" className="deskreact" disabled={mine?.reacted} onClick={() => room.current.showReact()}>{mine?.reacted ? 'Reacted' : 'REACT'}</button>}
+          {phase === 'result' && isHost && !result?.winner && <button type="button" onClick={() => room.current.showNext()}>Next round</button>}
+          {phase === 'result' && isHost && result?.winner && <button type="button" onClick={() => room.current.showRestart()}>Play again</button>}
+          {phase === 'result' && !isHost && <p className="desknote">Waiting for the host.</p>}
+          {isHost && phase !== 'lobby' && <button type="button" className="deskghost" onClick={() => confirm('Return everyone to the lobby?') && room.current.showRestart()}>Restart game</button>}
+        </div>
+      </main>
+    </>
+  }
+
   return <main>
     <div className="topbar">
       <button className="back" onClick={() => history.state?.rs ? history.back() : leave()}>Back</button>
@@ -253,62 +399,11 @@ function App() {
       <div>{ROUND_CHOICES.map(n => <button key={n} className={rounds === n ? '' : 'alt'} onClick={() => room.current.setRounds(n)}>{n}</button>)}</div>
     </div>}
 
-    {showGame && phase === 'lobby' && <>
-      <h2>SHOW</h2>
-      <p>{players.length} of {SHOW_MAX} players joined</p>
-      {isHost ? <div className="presets">
-        <label>Category
-          <select value={wantCustom || view.showCategory === 'Custom' ? 'Custom' : (view.showCategory || 'Animals')} onChange={e => {
-            if (e.target.value === 'Custom') setWantCustom(true)
-            else { setWantCustom(false); room.current.showSetup(e.target.value, null) }
-          }}>
-            {categories.map(c => <option key={c}>{c}</option>)}
-            <option>Custom</option>
-          </select>
-        </label>
-        {(wantCustom || view.showCategory === 'Custom') && <>
-          <label>Custom names
-            <input value={custom} placeholder="Comma separated names" onChange={e => setCustom(e.target.value)} />
-          </label>
-          <button className="alt" onClick={() => room.current.showSetup(null, custom.split(','))}>Use custom names</button>
-        </>}
-      </div> : <p>{view.showCategory || 'Animals'} · waiting to start</p>}
-      {view.showCategory === 'Custom' && <p className="names">{(view.showNames || []).join(', ')}</p>}
-      {view.showCategory !== 'Custom' && names.length > 0 && <p className="names">{names.slice(0, Math.max(players.length, SHOW_MIN)).join(', ')}</p>}
-    </>}
-
-    {showGame && phase === 'play' && <p className="roundline">Round {round}</p>}
-    {showGame && phase === 'play' && (mine?.out ? <p>You’re out. Watching the rest.</p> : <>
-      <p>{view.picked ? 'Waiting for the others…' : 'Tap a chit to pass it on'}</p>
-      <div className="grid">{hand.map((c, i) =>
-        <button key={i + '-' + c} className="showchit" disabled={view.picked} onClick={() => room.current.showPick(i)}>{c}</button>)}</div>
-      <button disabled={!canShow(hand)} onClick={() => room.current.showCall()}>SHOW</button>
-    </>)}
-
-    {showGame && phase === 'react' && <>
-      <h2>{nameOf(view.shower)} called SHOW</h2>
-      {left != null && <div className="roundtimer" style={{ '--p': Math.max(0, Math.min(100, left / 5 * 100)) }} aria-label={`${left} seconds left`}><span>{left}</span></div>}
-      {!mine?.out && <button className="react" disabled={mine?.reacted} onClick={() => room.current.showReact()}>{mine?.reacted ? 'Reacted' : 'REACT'}</button>}
-    </>}
-
-    {showGame && phase === 'result' && <h1>{result?.winner ? `${nameOf(result.winner)} wins!` : `${nameOf(result?.loser)} is eliminated`}</h1>}
-    {showGame && isHost && phase === 'result' && !result?.winner && <button onClick={() => room.current.showNext()}>Next round</button>}
-    {showGame && isHost && phase === 'result' && result?.winner && <button onClick={() => room.current.showRestart()}>Play again</button>}
-
     {ramuduGame && <Scoreboard players={players} me={me} />}
-    {showGame && <ShowTable players={players} me={me} hostId={hostId} phase={phase} />}
-    {showGame && isHost && phase !== 'lobby' && <button className="alt" onClick={() => confirm('Return everyone to the lobby?') && room.current.showRestart()}>Restart game</button>}
 
     {ramuduGame && (isHost ? <button disabled={!canDeal && phase === 'lobby'} onClick={() => (phase !== 'play' || confirm('Throw away this round and deal again?')) && room.current.deal()}>
       {players.length < MIN ? `Need ${MIN} players` : phase === 'lobby' ? 'Deal the chits' : phase === 'play' ? 'Deal again (if someone left)' : over ? 'Play again' : 'Next round'}
     </button> : phase !== 'play' && <p>Waiting for the host.</p>)}
-
-    {showGame && phase === 'lobby' && (isHost
-      ? <button disabled={players.length < SHOW_MIN} onClick={() => room.current.showStart()}>
-        {players.length < SHOW_MIN ? `Need ${SHOW_MIN} players` : 'Start game'}
-      </button>
-      : <button onClick={() => room.current.showReady()}>{mine?.ready ? 'Not ready' : 'I’m ready'}</button>)}
-    {showGame && !isHost && (phase === 'result') && <p>Waiting for the host.</p>}
   </main>
 }
 createRoot(document.getElementById('root')).render(<App />)
