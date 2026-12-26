@@ -68,43 +68,72 @@ function connect(code, name, onView, onError) {
   window.addEventListener('pageshow', onShow)
   start()
   const act = async (fn, args) => {
-    try { view = await rpc(fn, args); onView(view) }
-    catch (e) { onError(e.message) }
+    try { view = await rpc(fn, args); onView(view); return true }
+    catch (e) { onError(e.message); return false }
   }
+  const seat = () => ({ p_code: code, p_secret: secret() })
   return {
-    deal: () => act('deal_round', { p_code: code, p_secret: secret() }),
-    guess: target => act('submit_guess', { p_code: code, p_secret: secret(), p_target: target }),
-    expire: () => act('expire_round', { p_code: code, p_secret: secret() }),
-    setRounds: rounds => act('set_rounds', { p_code: code, p_secret: secret(), p_rounds: rounds }),
-    setTimer: seconds => act('set_timer', { p_code: code, p_secret: secret(), p_seconds: seconds }),
+    deal: () => act('deal_round', seat()),
+    guess: target => act('submit_guess', { ...seat(), p_target: target }),
+    expire: () => act('expire_round', seat()),
+    pulse: () => act('room_view', seat()),
+    setRounds: rounds => act('set_rounds', { ...seat(), p_rounds: rounds }),
+    setTimer: seconds => act('set_timer', { ...seat(), p_seconds: seconds }),
+    setGame: game => act('set_game', { ...seat(), p_game: game }),
+    showReady: () => act('show_ready', seat()),
+    showSetup: (category, names) => act('show_setup', { ...seat(), p_category: category, p_names: names }),
+    showStart: () => act('show_start', seat()),
+    showPick: index => act('show_pick', { ...seat(), p_index: index }),
+    showCall: () => act('show_call', seat()),
+    showReact: () => act('show_react', seat()),
+    showNext: () => act('show_next', seat()),
+    showRestart: () => act('show_restart', seat()),
     leave: () => {
       closed = true
       clearInterval(poll)
       document.removeEventListener('visibilitychange', onShow)
       window.removeEventListener('pageshow', onShow)
       try { channel?.unsubscribe() } catch {}
-      rpc('leave_room', { p_code: code, p_secret: secret() }).catch(() => {})
+      rpc('leave_room', seat()).catch(() => {})
     },
   }
 }
 
-export function host(name, onView, onError) {
+export function host(name, game, onView, onError) {
   let room
   const boot = async () => {
     try {
-      const view = await rpc('create_room', { p_name: name, p_secret: secret() })
+      const created = await rpc('create_room', { p_name: name, p_secret: secret() })
+      let view = await rpc('set_game', { p_code: created.code, p_secret: secret(), p_game: game })
+      if (game === 'show' && view.showCategory !== 'Animals') {
+        view = await rpc('show_setup', { p_code: created.code, p_secret: secret(), p_category: 'Animals', p_names: null })
+      }
       room = connect(view.code, name, onView, onError)
       onView(view)
     } catch (e) { onError(e.message) }
   }
   boot()
+  return wrap(() => room)
+}
+
+function wrap(get) {
   return {
-    deal: () => room?.deal(),
-    guess: t => room?.guess(t),
-    expire: () => room?.expire(),
-    setRounds: n => room?.setRounds(n),
-    setTimer: n => room?.setTimer(n),
-    leave: () => room?.leave(),
+    deal: () => get()?.deal(),
+    guess: t => get()?.guess(t),
+    expire: () => get()?.expire(),
+    pulse: () => get()?.pulse(),
+    setRounds: n => get()?.setRounds(n),
+    setTimer: n => get()?.setTimer(n),
+    setGame: g => get()?.setGame(g),
+    showReady: () => get()?.showReady(),
+    showSetup: (c, n) => get()?.showSetup(c, n),
+    showStart: () => get()?.showStart(),
+    showPick: i => get()?.showPick(i),
+    showCall: () => get()?.showCall(),
+    showReact: () => get()?.showReact(),
+    showNext: () => get()?.showNext(),
+    showRestart: () => get()?.showRestart(),
+    leave: () => get()?.leave(),
   }
 }
 
@@ -119,14 +148,7 @@ export function join(code, name, onView, onError) {
     } catch (e) { onError(e.message) }
   }
   boot()
-  return {
-    deal: () => room?.deal(),
-    guess: t => room?.guess(t),
-    expire: () => room?.expire(),
-    setRounds: n => room?.setRounds(n),
-    setTimer: n => room?.setTimer(n),
-    leave: () => room?.leave(),
-  }
+  return wrap(() => room)
 }
 
 export function rejoin(onView, onError) {

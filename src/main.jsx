@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import cast from './cast.json'
+import CATS from './show-categories.js'
+import { canShow, SHOW_MIN, SHOW_MAX } from './show.js'
 import { host, join, rejoin, inviteLink, codeFromInput, savedSeat, rememberName, forgetRoom } from './net.js'
 import { MIN, MAX, ROUND_CHOICES, TIMER_CHOICES } from './game.js'
 import './style.css'
@@ -41,6 +43,15 @@ function Scoreboard({ players, me }) {
     </li>)}</ol>
 }
 
+function ShowTable({ players, me, hostId, phase }) {
+  const status = p => !p.online ? 'Offline' : p.out ? 'Out' : phase === 'lobby' ? (p.ready || p.id === hostId ? 'Ready' : 'Waiting') : phase === 'play' ? (p.picked ? 'Selected' : 'Choosing') : phase === 'react' ? (p.reacted ? 'Reacted' : 'Waiting') : 'In'
+  return <ul className="showlist">{players.map(p =>
+    <li key={p.id} className={p.id === me ? 'you' : ''}>
+      <span>{p.name}{p.id === me ? ' · you' : ''}{p.id === hostId ? ' · host' : ''}</span>
+      <small>{status(p)}</small>
+    </li>)}</ul>
+}
+
 function App() {
   const seat = savedSeat()
   const [name, setName] = useState(() => seat.name || '')
@@ -52,6 +63,9 @@ function App() {
   const [picked, setPicked] = useState(null)
   const [copied, setCopied] = useState('')
   const [left, setLeft] = useState(null)
+  const [custom, setCustom] = useState('')
+  const [game, setGame] = useState('')
+  const [wantCustom, setWantCustom] = useState(false)
   const room = useRef(null)
   const viewRef = useRef(null)
   const expired = useRef('')
@@ -65,27 +79,31 @@ function App() {
     setBusy(false)
     setPicked(null)
     setCopied('')
+    setCustom('')
+    setWantCustom(false)
     setError(message)
     window.onbeforeunload = null
     if (history.state?.rs) history.replaceState(null, '', location.pathname + location.search)
   }
 
-  useEffect(() => { setChitOpen(null); setPicked(null) }, [view?.round, view?.phase])
+  useEffect(() => { setChitOpen(null); setPicked(null); setError('') }, [view?.round, view?.phase, view?.game])
   useEffect(() => {
-    if (view?.phase !== 'play' || !view.deadline) { setLeft(null); return }
+    const ticking = view?.deadline && (view.phase === 'play' || view.phase === 'react')
+    if (!ticking) { setLeft(null); return }
     const tick = () => {
       const secs = Math.max(0, Math.ceil((new Date(view.deadline).getTime() - Date.now()) / 1000))
       setLeft(secs)
-      const key = view.code + ':' + view.round
+      const key = view.code + ':' + view.phase + ':' + view.round
       if (secs === 0 && expired.current !== key) {
         expired.current = key
-        room.current?.expire?.()
+        if (view.game === 'show') room.current?.pulse?.()
+        else room.current?.expire?.()
       }
     }
     tick()
     const id = setInterval(tick, 250)
     return () => clearInterval(id)
-  }, [view?.phase, view?.deadline, view?.round, view?.code])
+  }, [view?.phase, view?.deadline, view?.round, view?.code, view?.game])
   useEffect(() => {
     if (!view) return
     if (!history.state?.rs) history.pushState({ rs: 1 }, '')
@@ -98,13 +116,14 @@ function App() {
     const player = name.trim()
     const roomCode = codeFromInput(code)
     if (!player) return setError('Enter your name first.')
+    if (mode === 'create' && !game) return setError('Pick Ramudu Seetha or SHOW.')
     if (mode === 'join' && roomCode.length !== 6) return setError('Enter the 6-character room code.')
     rememberName(player)
     setCode(roomCode)
     setError('')
     setBusy(true)
     room.current?.leave?.()
-    const onView = next => { setView(next); setBusy(false); setError('') }
+    const onView = next => { setView(next); setBusy(false) }
     const onError = message => {
       setError(message)
       setBusy(false)
@@ -113,14 +132,14 @@ function App() {
         room.current = null
       }
     }
-    room.current = mode === 'create' ? host(player, onView, onError) : mode === 'rejoin' ? rejoin(onView, onError) : join(roomCode, player, onView, onError)
+    room.current = mode === 'create' ? host(player, game, onView, onError) : mode === 'rejoin' ? rejoin(onView, onError) : join(roomCode, player, onView, onError)
   }
 
   const shareInvite = async () => {
     const url = inviteLink(view.code)
     try {
       if (navigator.share) {
-        await navigator.share({ title: 'Ramudu Seetha', text: `Join my Ramudu Seetha room ${view.code}`, url })
+        await navigator.share({ title: 'Chit Games', text: `Join my room ${view.code}`, url })
         setCopied('Invite ready to send')
         return
       }
@@ -131,9 +150,21 @@ function App() {
     setCopied(ok ? 'Invite link copied' : 'Invite link selected. Copy it to send.')
   }
 
-  if (!view) return <main>
-    <div className="duo"><Avatar role={0} size={110} /><Avatar role={1} size={110} /></div>
-    <h1>రాముడు సీత<br />Ramudu Seetha</h1>
+  if (!view) return <main className="landing">
+    <div className="pair">
+      <button type="button" className={'gamechit' + (game === 'ramudu' ? ' picked' : '')} aria-pressed={game === 'ramudu'} onClick={() => { setGame('ramudu'); setError('') }}>
+        <div className="duo"><Avatar role={0} size={64} /><Avatar role={1} size={64} /></div>
+        <strong>Ramudu Seetha</strong>
+        <small>Find who has Seetha. 3–10 players.</small>
+      </button>
+      <button type="button" className={'gamechit' + (game === 'show' ? ' picked' : '')} aria-pressed={game === 'show'} onClick={() => { setGame('show'); setError('') }}>
+        <div className="fan" aria-hidden="true"><span>Kohli</span><span>Kohli</span><span>Kohli</span><span>Kohli</span></div>
+        <strong>SHOW</strong>
+        <small>Collect four matching names. 3–15 players.</small>
+      </button>
+    </div>
+    <h1>రెండు చీటీ ఆటలు<br />Two chit games</h1>
+    <p>Pick a game, then create a room.</p>
     <label>Your name<input value={name} maxLength={16} onChange={e => { setName(e.target.value); rememberName(e.target.value) }} /></label>
     {canRejoin && <button disabled={busy} onClick={() => start('rejoin')}>{busy ? 'Rejoining…' : `Rejoin room ${seat.code}`}</button>}
     <button disabled={busy} onClick={() => start('create')}>{busy ? 'Please wait…' : 'Create room'}</button>
@@ -146,10 +177,19 @@ function App() {
 
   const { phase, players, me, myRole, ramudu, result, round, rounds, timer, isHost } = view
   const nameOf = id => players.find(p => p.id === id)?.name
+  const choosing = phase === 'lobby' && view.game !== 'ramudu' && view.game !== 'show'
+  const showGame = view.game === 'show'
+  const ramuduGame = view.game === 'ramudu' || (!choosing && !showGame)
   const over = phase === 'result' && round >= rounds
   const sorted = [...players].sort((a, b) => b.score - a.score)
   const seetha = players.find(p => p.role === 1)
   const canDeal = players.length >= MIN && timer && (phase !== 'lobby' || rounds)
+  const mine = players.find(p => p.id === me)
+  const hand = view.hand || []
+  const names = view.showNames?.length ? view.showNames : (CATS[view.showCategory] || [])
+  const categories = view.showCategories?.length ? view.showCategories : Object.keys(CATS)
+  const hostId = view.host || (isHost ? me : null)
+
   return <main>
     <div className="topbar">
       <button className="back" onClick={() => history.state?.rs ? history.back() : leave()}>Back</button>
@@ -159,7 +199,17 @@ function App() {
     {error && <p role="alert">{error}</p>}
     {copied && <p className="ok" role="status">{copied}</p>}
 
-    {phase === 'lobby' && <>
+    {choosing && <>
+      <h2>Choose a game</h2>
+      <p>{players.length} of {SHOW_MAX} players joined</p>
+      {isHost ? <div className="games">
+        <button onClick={() => room.current.setGame('ramudu')}>Ramudu Seetha<small>3–10 players · hidden chits</small></button>
+        <button onClick={() => room.current.setGame('show')}>SHOW<small>3–15 players · four matching chits</small></button>
+      </div> : <p>Waiting for the host to choose a game.</p>}
+      <Scoreboard players={players} me={me} />
+    </>}
+
+    {ramuduGame && phase === 'lobby' && <>
       <p>{players.length} of {MAX} players joined</p>
       {isHost ? <div className="presets">
         <p>Rounds</p>
@@ -169,12 +219,12 @@ function App() {
       </div> : <p>{rounds} rounds · {timer}s to guess</p>}
     </>}
 
-    {phase === 'play' && left != null && <div className="roundtimer" style={{ '--p': timer ? Math.max(0, Math.min(100, left / timer * 100)) : 0 }} aria-label={`${left} seconds left`}>
+    {ramuduGame && phase === 'play' && left != null && <div className="roundtimer" style={{ '--p': timer ? Math.max(0, Math.min(100, left / timer * 100)) : 0 }} aria-label={`${left} seconds left`}>
       <span>{left}</span>
     </div>}
-    {phase !== 'lobby' && <p className="roundline">Round {round} of {rounds}</p>}
+    {ramuduGame && phase !== 'lobby' && <p className="roundline">Round {round} of {rounds}</p>}
 
-    {phase === 'play' && <>
+    {ramuduGame && phase === 'play' && <>
       <button className="chit" onClick={() => setChitOpen(!(chitOpen ?? me === ramudu))}>
         {(chitOpen ?? me === ramudu) ? <><Avatar role={myRole} size={150} /><b>{cast[myRole].name}</b><big>{cast[myRole].points}</big>{myRole === 1 && 'Becomes 1000 if Ramudu guesses wrong'}<small>Tap to fold</small></> : 'Tap to open your chit'}
       </button>
@@ -191,22 +241,74 @@ function App() {
       </> : <p>{nameOf(ramudu)} is Ramudu and is looking for Seetha.</p>}
     </>}
 
-    {phase === 'result' && <h1>{over ? `${sorted[0].score === sorted[1].score ? 'It’s a tie!' : sorted[0].name + ' wins!'}` : result?.timeout ? 'Time is up!' : result?.right ? 'Seetha found!' : 'Wrong guess!'}</h1>}
-    {phase === 'result' && <p>{result?.timeout ? `${nameOf(ramudu)} did not guess in time.` : `${nameOf(ramudu)} chose ${nameOf(result?.target)}.`}</p>}
-    {phase === 'result' && result && !result.right && seetha && <p className="flip">{seetha.name} is Seetha. 0 → 1000</p>}
-    {phase === 'result' && isHost && !over && <div className="presets">
+    {ramuduGame && phase === 'result' && <h1>{over ? `${sorted[0].score === sorted[1].score ? 'It’s a tie!' : sorted[0].name + ' wins!'}` : result?.timeout ? 'Time is up!' : result?.right ? 'Seetha found!' : 'Wrong guess!'}</h1>}
+    {ramuduGame && phase === 'result' && <p>{result?.timeout ? `${nameOf(ramudu)} did not guess in time.` : `${nameOf(ramudu)} chose ${nameOf(result?.target)}.`}</p>}
+    {ramuduGame && phase === 'result' && result && !result.right && seetha && <p className="flip">{seetha.name} is Seetha. 0 → 1000</p>}
+    {ramuduGame && phase === 'result' && isHost && !over && <div className="presets">
       <p>Guess timer for the next round</p>
       <div className="timers">{TIMER_CHOICES.map(n => <button key={n} className={timer === n ? '' : 'alt'} onClick={() => room.current.setTimer(n)}>{n}s</button>)}</div>
     </div>}
-    {phase === 'result' && isHost && over && <div className="presets">
+    {ramuduGame && phase === 'result' && isHost && over && <div className="presets">
       <p>Rounds for the next game</p>
       <div>{ROUND_CHOICES.map(n => <button key={n} className={rounds === n ? '' : 'alt'} onClick={() => room.current.setRounds(n)}>{n}</button>)}</div>
     </div>}
 
-    <Scoreboard players={players} me={me} />
-    {isHost ? <button disabled={!canDeal && phase === 'lobby'} onClick={() => (phase !== 'play' || confirm('Throw away this round and deal again?')) && room.current.deal()}>
+    {showGame && phase === 'lobby' && <>
+      <h2>SHOW</h2>
+      <p>{players.length} of {SHOW_MAX} players joined</p>
+      {isHost ? <div className="presets">
+        <label>Category
+          <select value={wantCustom || view.showCategory === 'Custom' ? 'Custom' : (view.showCategory || 'Animals')} onChange={e => {
+            if (e.target.value === 'Custom') setWantCustom(true)
+            else { setWantCustom(false); room.current.showSetup(e.target.value, null) }
+          }}>
+            {categories.map(c => <option key={c}>{c}</option>)}
+            <option>Custom</option>
+          </select>
+        </label>
+        {(wantCustom || view.showCategory === 'Custom') && <>
+          <label>Custom names
+            <input value={custom} placeholder="Comma separated names" onChange={e => setCustom(e.target.value)} />
+          </label>
+          <button className="alt" onClick={() => room.current.showSetup(null, custom.split(','))}>Use custom names</button>
+        </>}
+      </div> : <p>{view.showCategory || 'Animals'} · waiting to start</p>}
+      {view.showCategory === 'Custom' && <p className="names">{(view.showNames || []).join(', ')}</p>}
+      {view.showCategory !== 'Custom' && names.length > 0 && <p className="names">{names.slice(0, Math.max(players.length, SHOW_MIN)).join(', ')}</p>}
+    </>}
+
+    {showGame && phase === 'play' && <p className="roundline">Round {round}</p>}
+    {showGame && phase === 'play' && (mine?.out ? <p>You’re out. Watching the rest.</p> : <>
+      <p>{view.picked ? 'Waiting for the others…' : 'Tap a chit to pass it on'}</p>
+      <div className="grid">{hand.map((c, i) =>
+        <button key={i + '-' + c} className="showchit" disabled={view.picked} onClick={() => room.current.showPick(i)}>{c}</button>)}</div>
+      <button disabled={!canShow(hand)} onClick={() => room.current.showCall()}>SHOW</button>
+    </>)}
+
+    {showGame && phase === 'react' && <>
+      <h2>{nameOf(view.shower)} called SHOW</h2>
+      {left != null && <div className="roundtimer" style={{ '--p': Math.max(0, Math.min(100, left / 5 * 100)) }} aria-label={`${left} seconds left`}><span>{left}</span></div>}
+      {!mine?.out && <button className="react" disabled={mine?.reacted} onClick={() => room.current.showReact()}>{mine?.reacted ? 'Reacted' : 'REACT'}</button>}
+    </>}
+
+    {showGame && phase === 'result' && <h1>{result?.winner ? `${nameOf(result.winner)} wins!` : `${nameOf(result?.loser)} is eliminated`}</h1>}
+    {showGame && isHost && phase === 'result' && !result?.winner && <button onClick={() => room.current.showNext()}>Next round</button>}
+    {showGame && isHost && phase === 'result' && result?.winner && <button onClick={() => room.current.showRestart()}>Play again</button>}
+
+    {ramuduGame && <Scoreboard players={players} me={me} />}
+    {showGame && <ShowTable players={players} me={me} hostId={hostId} phase={phase} />}
+    {showGame && isHost && phase !== 'lobby' && <button className="alt" onClick={() => confirm('Return everyone to the lobby?') && room.current.showRestart()}>Restart game</button>}
+
+    {ramuduGame && (isHost ? <button disabled={!canDeal && phase === 'lobby'} onClick={() => (phase !== 'play' || confirm('Throw away this round and deal again?')) && room.current.deal()}>
       {players.length < MIN ? `Need ${MIN} players` : phase === 'lobby' ? 'Deal the chits' : phase === 'play' ? 'Deal again (if someone left)' : over ? 'Play again' : 'Next round'}
-    </button> : phase !== 'play' && <p>Waiting for the host.</p>}
+    </button> : phase !== 'play' && <p>Waiting for the host.</p>)}
+
+    {showGame && phase === 'lobby' && (isHost
+      ? <button disabled={players.length < SHOW_MIN} onClick={() => room.current.showStart()}>
+        {players.length < SHOW_MIN ? `Need ${SHOW_MIN} players` : 'Start game'}
+      </button>
+      : <button onClick={() => room.current.showReady()}>{mine?.ready ? 'Not ready' : 'I’m ready'}</button>)}
+    {showGame && !isHost && (phase === 'result') && <p>Waiting for the host.</p>}
   </main>
 }
 createRoot(document.getElementById('root')).render(<App />)

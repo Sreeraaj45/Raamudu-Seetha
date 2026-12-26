@@ -1,0 +1,23 @@
+const raw = {
+  'Tollywood Tier 1 Heroes': 'Mahesh Babu,Prabhas,Jr NTR,Ram Charan,Allu Arjun,Pawan Kalyan,Chiranjeevi,Balakrishna,Nagarjuna,Venkatesh,Ravi Teja,Nani,Vijay Deverakonda,Ram Pothineni,Naga Chaitanya',
+  'Tollywood Heroines': 'Samantha,Anushka,Kajal,Tamannaah,Rashmika,Sai Pallavi,Keerthy Suresh,Sreeleela,Pooja Hegde,Trisha,Soundarya,Nayanthara,Mrunal Thakur,Krithi Shetty,Anupama',
+  'Telugu Directors': 'Rajamouli,Sukumar,Trivikram,Koratala Siva,Puri Jagannadh,Sandeep Vanga,Anil Ravipudi,Boyapati,Sekhar Kammula,Vamsi,Nag Ashwin,Krish,Harish Shankar,Maruthi,Gopichand Malineni',
+  Cricketers: 'Kohli,Dhoni,Rohit,Bumrah,Sachin,Jadeja,Hardik,Pant,Gill,Siraj,Sehwag,Dravid,Yuvraj,Kapil Dev,Ashwin',
+  Animals: 'Tiger,Lion,Elephant,Monkey,Horse,Cow,Dog,Cat,Deer,Bear,Fox,Wolf,Camel,Zebra,Rabbit',
+  Birds: 'Peacock,Parrot,Crow,Pigeon,Sparrow,Eagle,Owl,Swan,Duck,Hen,Crane,Kingfisher,Cuckoo,Myna,Ostrich',
+  Countries: 'India,Japan,China,Nepal,France,Brazil,Canada,Egypt,Italy,Spain,Kenya,Russia,Germany,Mexico,Australia',
+  'Indian States': 'Andhra Pradesh,Telangana,Kerala,Karnataka,Tamil Nadu,Goa,Punjab,Gujarat,Bihar,Assam,Odisha,Sikkim,Rajasthan,Maharashtra,Manipur',
+  'AP Places': 'Rajahmundry,Vizag,Vijayawada,Tirupati,Guntur,Kakinada,Nellore,Kurnool,Anantapur,Eluru,Ongole,Kadapa,Srikakulam,Araku,Amaravati',
+  Fruits: 'Mango,Banana,Apple,Orange,Grapes,Guava,Papaya,Jackfruit,Pineapple,Watermelon,Sapota,Pomegranate,Lychee,Kiwi,Custard Apple',
+  Vegetables: 'Tomato,Potato,Onion,Brinjal,Okra,Carrot,Cabbage,Drumstick,Beans,Pumpkin,Radish,Beetroot,Cucumber,Spinach,Bitter Gourd',
+  'Telugu Foods': 'Biryani,Pulihora,Pesarattu,Gongura,Pootharekulu,Ariselu,Bobbatlu,Garelu,Idli,Dosa,Upma,Sakinalu,Kaja,Laddu,Avakaya',
+  Flowers: 'Rose,Lotus,Jasmine,Marigold,Sunflower,Lily,Hibiscus,Tulip,Orchid,Daisy,Champa,Tuberose,Dahlia,Crossandra,Oleander',
+  Colours: 'Red,Blue,Green,Yellow,Pink,Purple,Orange,Black,White,Brown,Grey,Maroon,Violet,Gold,Silver',
+  Sports: 'Cricket,Kabaddi,Kho Kho,Chess,Football,Hockey,Tennis,Badminton,Volleyball,Carrom,Boxing,Golf,Wrestling,Archery,Swimming',
+  Vehicles: 'Car,Bike,Bus,Auto,Lorry,Train,Ship,Boat,Cycle,Tractor,Scooter,Jeep,Van,Metro,Helicopter',
+  'Car Brands': 'Tata,Mahindra,Maruti,Hyundai,Toyota,Honda,Kia,BMW,Audi,Benz,Ford,Skoda,Renault,Nissan,Volvo',
+  Ramayana: 'Rama,Seetha,Lakshmana,Hanuman,Bharata,Shatrughna,Sugreeva,Vibheeshana,Jambavantha,Ravana,Angada,Jatayu,Dasharatha,Kausalya,Shabari',
+  Professions: 'Doctor,Teacher,Farmer,Police,Driver,Lawyer,Engineer,Pilot,Chef,Tailor,Barber,Nurse,Soldier,Painter,Singer',
+  'Household Items': 'Chair,Table,Fan,Cot,Mirror,Clock,Spoon,Plate,Bucket,Broom,Lamp,Sofa,Fridge,Pillow,Kettle',
+}
+export default Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, v.split(',')]))
