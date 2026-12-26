@@ -1,5 +1,5 @@
 # Ramudu Seetha
 Run: `npm install && npm run dev`. Test: `npm test`.
-Deploy: push to GitHub, import the repo in Vercel (preset: Vite), Deploy.
-No database: the host's browser holds the game, and players connect to it with WebRTC (PeerJS public broker).
-Phones on mobile data usually need a TURN relay. The app fetches short-lived credentials from a public test relay, and you can override that with `VITE_TURN_URL`, `VITE_TURN_USERNAME`, and `VITE_TURN_CREDENTIAL` in Vercel.
+Copy the Supabase URL and publishable key into `.env.local` as `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`.
+Deploy: push to GitHub, import the repo in Vercel (preset: Vite), set the same `VITE_` vars, Deploy.
+Rooms live in Supabase. The host browser is no longer the server, so a phone can turn its screen off and rejoin with the room code.

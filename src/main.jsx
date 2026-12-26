@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import cast from './cast.json'
-import { host, join, inviteLink, codeFromInput } from './net.js'
-import { MIN, MAX, ROUNDS } from './game.js'
+import { host, join, rejoin, inviteLink, codeFromInput, savedSeat, rememberName, forgetRoom } from './net.js'
+import { MIN, MAX, ROUND_CHOICES, TIMER_CHOICES } from './game.js'
 import './style.css'
 
-const Avatar = ({ role, size = 42 }) => <span style={{ width: size, height: size, flex: 'none' }} dangerouslySetInnerHTML={{ __html: cast[role].svg }} />
+const Avatar = ({ role, size = 42 }) => <span className="avatar" style={{ width: size, height: size }} dangerouslySetInnerHTML={{ __html: cast[role].svg }} />
 
 async function copyText(text) {
   try {
@@ -26,21 +26,37 @@ async function copyText(text) {
   return ok
 }
 
-const storeGet = key => { try { return sessionStorage.getItem(key) } catch { return '' } }
-const storeSet = (key, value) => { try { sessionStorage.setItem(key, value) } catch {} }
+function Scoreboard({ players, me }) {
+  const sorted = [...players].sort((a, b) => b.score - a.score || a.name.localeCompare(b.name))
+  const lead = sorted[0]?.score
+  return <ol className="scores">{sorted.map((p, i) =>
+    <li key={p.id} className={(p.score === lead && lead > 0 ? 'lead ' : '') + (p.id === me ? 'you' : '')}>
+      <b className="rank">{i + 1}</b>
+      {p.role != null && <Avatar role={p.role} />}
+      <span>
+        <strong>{p.name}{p.id === me ? ' · you' : ''}</strong>
+        <small>{p.role != null ? cast[p.role].name : 'In the room'}{p.online === false ? ' · offline' : ''}</small>
+      </span>
+      <em>{p.gained != null && <i>+{p.gained}</i>}{p.score}</em>
+    </li>)}</ol>
+}
 
 function App() {
-  const [name, setName] = useState(() => storeGet('name') || '')
+  const seat = savedSeat()
+  const [name, setName] = useState(() => seat.name || '')
   const [code, setCode] = useState(() => codeFromInput(new URLSearchParams(location.search).get('room') || ''))
   const [view, setView] = useState(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [folded, setFolded] = useState(false)
+  const [chitOpen, setChitOpen] = useState(null)
   const [picked, setPicked] = useState(null)
   const [copied, setCopied] = useState('')
+  const [left, setLeft] = useState(null)
   const room = useRef(null)
   const viewRef = useRef(null)
+  const expired = useRef('')
   viewRef.current = view
+  const canRejoin = seat.code && seat.secret && seat.name
 
   const leave = (message = '') => {
     room.current?.leave?.()
@@ -54,8 +70,22 @@ function App() {
     if (history.state?.rs) history.replaceState(null, '', location.pathname + location.search)
   }
 
-  useEffect(() => { setFolded(false); setPicked(null) }, [view?.round, view?.phase])
-  useEffect(() => { if (view) window.onbeforeunload = () => true; else window.onbeforeunload = null }, [view])
+  useEffect(() => { setChitOpen(null); setPicked(null) }, [view?.round, view?.phase])
+  useEffect(() => {
+    if (view?.phase !== 'play' || !view.deadline) { setLeft(null); return }
+    const tick = () => {
+      const secs = Math.max(0, Math.ceil((new Date(view.deadline).getTime() - Date.now()) / 1000))
+      setLeft(secs)
+      const key = view.code + ':' + view.round
+      if (secs === 0 && expired.current !== key) {
+        expired.current = key
+        room.current?.expire?.()
+      }
+    }
+    tick()
+    const id = setInterval(tick, 250)
+    return () => clearInterval(id)
+  }, [view?.phase, view?.deadline, view?.round, view?.code])
   useEffect(() => {
     if (!view) return
     if (!history.state?.rs) history.pushState({ rs: 1 }, '')
@@ -64,12 +94,12 @@ function App() {
     return () => window.removeEventListener('popstate', onPop)
   }, [!!view])
 
-  const start = create => {
+  const start = mode => {
     const player = name.trim()
     const roomCode = codeFromInput(code)
     if (!player) return setError('Enter your name first.')
-    if (!create && roomCode.length !== 6) return setError('Enter the 6-character room code.')
-    storeSet('name', player)
+    if (mode === 'join' && roomCode.length !== 6) return setError('Enter the 6-character room code.')
+    rememberName(player)
     setCode(roomCode)
     setError('')
     setBusy(true)
@@ -83,7 +113,7 @@ function App() {
         room.current = null
       }
     }
-    room.current = create ? host(player, onView, onError) : join(roomCode, player, onView, onError)
+    room.current = mode === 'create' ? host(player, onView, onError) : mode === 'rejoin' ? rejoin(onView, onError) : join(roomCode, player, onView, onError)
   }
 
   const shareInvite = async () => {
@@ -98,49 +128,54 @@ function App() {
       if (e?.name === 'AbortError') return
     }
     const ok = await copyText(url)
-    if (ok) return setCopied('Invite link copied')
-    const link = document.querySelector('.invite')
-    if (link) {
-      const range = document.createRange()
-      range.selectNodeContents(link)
-      const sel = getSelection()
-      sel.removeAllRanges()
-      sel.addRange(range)
-    }
-    setCopied('Invite link selected. Copy it to send.')
+    setCopied(ok ? 'Invite link copied' : 'Invite link selected. Copy it to send.')
   }
 
   if (!view) return <main>
     <div className="duo"><Avatar role={0} size={110} /><Avatar role={1} size={110} /></div>
     <h1>రాముడు సీత<br />Ramudu Seetha</h1>
-    <label>Your name<input value={name} maxLength={16} onChange={e => { setName(e.target.value); storeSet('name', e.target.value) }} /></label>
-    <button disabled={busy} onClick={() => start(true)}>{busy ? 'Please wait…' : 'Create room'}</button>
+    <label>Your name<input value={name} maxLength={16} onChange={e => { setName(e.target.value); rememberName(e.target.value) }} /></label>
+    {canRejoin && <button disabled={busy} onClick={() => start('rejoin')}>{busy ? 'Rejoining…' : `Rejoin room ${seat.code}`}</button>}
+    <button disabled={busy} onClick={() => start('create')}>{busy ? 'Please wait…' : 'Create room'}</button>
     <label>Room code<input value={code} maxLength={120} autoCapitalize="characters" autoCorrect="off" spellCheck="false"
       onChange={e => setCode(e.target.value)} onBlur={() => setCode(codeFromInput(code))} /></label>
-    <button disabled={busy} className="alt" onClick={() => start(false)}>{busy ? 'Joining…' : 'Join room'}</button>
+    <button disabled={busy} className="alt" onClick={() => start('join')}>{busy ? 'Joining…' : 'Join room'}</button>
+    {canRejoin && <button className="alt" onClick={() => { forgetRoom(); location.reload() }}>Forget saved room</button>}
     {error && <p role="alert">{error}</p>}
   </main>
 
-  const { phase, players, me, myRole, ramudu, result, round, isHost } = view
+  const { phase, players, me, myRole, ramudu, result, round, rounds, timer, isHost } = view
   const nameOf = id => players.find(p => p.id === id)?.name
-  const over = phase === 'result' && round >= ROUNDS
+  const over = phase === 'result' && round >= rounds
   const sorted = [...players].sort((a, b) => b.score - a.score)
   const seetha = players.find(p => p.role === 1)
   const invite = inviteLink(view.code)
+  const canDeal = players.length >= MIN && timer && (phase !== 'lobby' || rounds)
   return <main>
-    <button className="back" onClick={() => history.state?.rs ? history.back() : leave()}>Back</button>
+    <div className="topbar">
+      <button className="back" onClick={() => history.state?.rs ? history.back() : leave()}>Back</button>
+      <button className="codechip" onClick={async () => setCopied(await copyText(view.code) ? 'Room code copied' : view.code)}>{view.code}</button>
+    </div>
     {error && <p role="alert">{error}</p>}
-    {phase === 'lobby' ? <>
-      <p>Room code</p><div className="code">{view.code}</div>
-      <p className="invite">{invite}</p>
-      <button className="alt" onClick={shareInvite}>{navigator.share ? 'Share invite link' : 'Copy invite link'}</button>
-      {copied && <p className="ok" role="status">{copied}</p>}
+    <p className="invite">{invite}</p>
+    <button className="alt" onClick={shareInvite}>{navigator.share ? 'Share invite link' : 'Copy invite link'}</button>
+    {copied && <p className="ok" role="status">{copied}</p>}
+
+    {phase === 'lobby' && <>
       <p>{players.length} of {MAX} players joined</p>
-      {isHost && <p>Keep this page open. Friends can join with the code or invite link.</p>}
-    </> : <p>Round {round} of {ROUNDS}</p>}
+      {isHost ? <div className="presets">
+        <p>Rounds</p>
+        <div>{ROUND_CHOICES.map(n => <button key={n} className={rounds === n ? '' : 'alt'} onClick={() => room.current.setRounds(n)}>{n}</button>)}</div>
+        <p>Guess timer</p>
+        <div>{TIMER_CHOICES.map(n => <button key={n} className={timer === n ? '' : 'alt'} onClick={() => room.current.setTimer(n)}>{n}s</button>)}</div>
+      </div> : <p>{rounds} rounds · {timer}s to guess</p>}
+    </>}
+
+    {phase !== 'lobby' && <p className="roundline">Round {round} of {rounds}{phase === 'play' && left != null ? ` · ${left}s` : ''}</p>}
+
     {phase === 'play' && <>
-      <button className="chit" onClick={() => setFolded(!folded)}>
-        {folded ? 'Tap to open your chit' : <><Avatar role={myRole} size={150} /><b>{cast[myRole].name}</b><big>{cast[myRole].points}</big>{myRole === 1 && 'Becomes 1000 if Ramudu guesses wrong'}<small>Tap to fold</small></>}
+      <button className="chit" onClick={() => setChitOpen(!(chitOpen ?? me === ramudu))}>
+        {(chitOpen ?? me === ramudu) ? <><Avatar role={myRole} size={150} /><b>{cast[myRole].name}</b><big>{cast[myRole].points}</big>{myRole === 1 && 'Becomes 1000 if Ramudu guesses wrong'}<small>Tap to fold</small></> : 'Tap to open your chit'}
       </button>
       {me === ramudu ? <>
         <h2>You are Ramudu. Who has Seetha?</h2>
@@ -154,15 +189,21 @@ function App() {
         </button>
       </> : <p>{nameOf(ramudu)} is Ramudu and is looking for Seetha.</p>}
     </>}
-    {phase === 'result' && <h1>{over ? `${sorted[0].score === sorted[1].score ? 'It’s a tie!' : sorted[0].name + ' wins!'}` : result.right ? 'Seetha found!' : 'Wrong guess!'}</h1>}
-    {phase === 'result' && <p>{nameOf(ramudu)} chose {nameOf(result.target)}.</p>}
-    {phase === 'result' && !result.right && seetha && <p className="flip">{seetha.name} is Seetha. 0 → 1000</p>}
-    <ul>{sorted.map(p => <li key={p.id}>
-      {p.role != null ? <Avatar role={p.role} /> : <span className="badge">{p.name[0]}</span>}
-      <span>{p.name}{p.role != null && ` · ${cast[p.role].name}`}{p.online === false && ' (offline)'}</span>
-      <b>{p.gained != null && `+${p.gained} `}{p.score}</b>
-    </li>)}</ul>
-    {isHost ? <button disabled={players.length < MIN} onClick={() => (phase !== 'play' || confirm('Throw away this round and deal again?')) && room.current.deal()}>
+
+    {phase === 'result' && <h1>{over ? `${sorted[0].score === sorted[1].score ? 'It’s a tie!' : sorted[0].name + ' wins!'}` : result?.timeout ? 'Time is up!' : result?.right ? 'Seetha found!' : 'Wrong guess!'}</h1>}
+    {phase === 'result' && <p>{result?.timeout ? `${nameOf(ramudu)} did not guess in time.` : `${nameOf(ramudu)} chose ${nameOf(result?.target)}.`}</p>}
+    {phase === 'result' && result && !result.right && seetha && <p className="flip">{seetha.name} is Seetha. 0 → 1000</p>}
+    {phase === 'result' && isHost && !over && <div className="presets">
+      <p>Guess timer for the next round</p>
+      <div>{TIMER_CHOICES.map(n => <button key={n} className={timer === n ? '' : 'alt'} onClick={() => room.current.setTimer(n)}>{n}s</button>)}</div>
+    </div>}
+    {phase === 'result' && isHost && over && <div className="presets">
+      <p>Rounds for the next game</p>
+      <div>{ROUND_CHOICES.map(n => <button key={n} className={rounds === n ? '' : 'alt'} onClick={() => room.current.setRounds(n)}>{n}</button>)}</div>
+    </div>}
+
+    <Scoreboard players={players} me={me} />
+    {isHost ? <button disabled={!canDeal && phase === 'lobby'} onClick={() => (phase !== 'play' || confirm('Throw away this round and deal again?')) && room.current.deal()}>
       {players.length < MIN ? `Need ${MIN} players` : phase === 'lobby' ? 'Deal the chits' : phase === 'play' ? 'Deal again (if someone left)' : over ? 'Play again' : 'Next round'}
     </button> : phase !== 'play' && <p>Waiting for the host.</p>}
   </main>

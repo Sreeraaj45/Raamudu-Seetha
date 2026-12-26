@@ -1,9 +1,6 @@
-import Peer from 'peerjs'
-import { newGame, deal, guess, viewFor, MAX, ROUNDS } from './game.js'
+import { supabase } from './supabase.js'
 
-const PREFIX = 'ramudu-seetha-v1-'
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), n => ALPHABET[n % 32]).join('')
 export const normalizeCode = code => String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6)
 export const inviteLink = code => {
   const url = new URL(location.href)
@@ -20,184 +17,117 @@ export const codeFromInput = raw => {
   } catch {}
   return normalizeCode(text)
 }
-const storeGet = key => { try { return sessionStorage.getItem(key) } catch { return null } }
-const storeSet = (key, value) => { try { sessionStorage.setItem(key, value) } catch {} }
+const storeGet = key => { try { return localStorage.getItem(key) } catch { return '' } }
+const storeSet = (key, value) => { try { localStorage.setItem(key, value) } catch {} }
+const storeDel = key => { try { localStorage.removeItem(key) } catch {} }
 const uuid = () => crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('')
-const secret = () => { let k = storeGet('key'); if (!k) storeSet('key', k = uuid()); return k }
-const phase = g => g.phase === 'play' ? { ...g, round: g.round - 1 } : g // a redeal keeps the round number
-const CONNECT = { reliable: true, serialization: 'json' }
+export const savedSeat = () => ({ name: storeGet('rs-name'), code: storeGet('rs-room'), secret: storeGet('rs-secret') })
+export const rememberName = name => storeSet('rs-name', name)
+const secret = () => { let k = storeGet('rs-secret'); if (!k) storeSet('rs-secret', k = uuid()); return k }
+const rememberRoom = code => storeSet('rs-room', normalizeCode(code))
+export const forgetRoom = () => { storeDel('rs-room') }
 
-const STUN = [
-  { urls: 'stun:stun.l.google.com:19302' },
-  { urls: 'stun:stun1.l.google.com:19302' },
-  { urls: 'stun:stun.cloudflare.com:3478' },
-]
-let turnCache = null
+const failText = error => error?.message?.replace(/^.*?:\s*/, '') || 'Could not reach the room. Try again.'
 
-function envTurn() {
-  const urls = String(import.meta.env.VITE_TURN_URL || '').split(',').map(s => s.trim()).filter(Boolean)
-  const username = import.meta.env.VITE_TURN_USERNAME
-  const credential = import.meta.env.VITE_TURN_CREDENTIAL
-  return urls.length && username && credential ? { urls, username, credential } : null
+async function rpc(name, args) {
+  if (!supabase) throw new Error('Supabase is not configured.')
+  const { data, error } = await supabase.rpc(name, args)
+  if (error) throw new Error(failText(error))
+  return data
 }
 
-async function fetchTurn() {
-  const fromEnv = envTurn()
-  if (fromEnv) return fromEnv
-  if (turnCache && Date.now() < turnCache.exp) return turnCache.server
-  const ac = new AbortController()
-  const wait = setTimeout(() => ac.abort(), 4000)
-  try {
-    const cred = await fetch('https://turn.elixir-webrtc.org/?service=turn&username=ramudu', { method: 'POST', signal: ac.signal }).then(r => r.ok ? r.json() : null)
-    const urls = cred?.uris || cred?.urls
-    if (!urls || !cred.username || !(cred.password || cred.credential)) return null
-    const server = { urls, username: cred.username, credential: cred.password || cred.credential }
-    turnCache = { server, exp: Date.now() + Math.max(60, Number(cred.ttl) || 600) * 1000 - 60000 }
-    return server
-  } catch {
-    return null
-  } finally {
-    clearTimeout(wait)
+function connect(code, name, onView, onError) {
+  let closed = false, channel, poll, view
+  const refresh = async () => {
+    if (closed) return
+    try {
+      view = await rpc('room_view', { p_code: code, p_secret: secret() })
+      onView(view)
+    } catch (e) {
+      if (!closed) onError(e.message)
+    }
   }
-}
-
-async function peerOpts() {
-  const iceServers = [...STUN]
-  const turn = await fetchTurn()
-  if (turn) iceServers.push(turn)
-  return { debug: 0, config: { iceServers, sdpSemantics: 'unified-plan' } }
-}
-
-function destroyPeer(peer) {
-  try { peer?.destroy() } catch {}
+  const start = async () => {
+    rememberRoom(code)
+    rememberName(name)
+    await refresh()
+    if (closed || !supabase) return
+    channel = supabase.channel('room-' + code)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'rooms', filter: 'code=eq.' + code }, refresh)
+      .subscribe()
+    poll = setInterval(refresh, 2000)
+  }
+  const onShow = () => { if (document.visibilityState === 'visible') refresh() }
+  document.addEventListener('visibilitychange', onShow)
+  window.addEventListener('pageshow', onShow)
+  start()
+  const act = async (fn, args) => {
+    try { view = await rpc(fn, args); onView(view) }
+    catch (e) { onError(e.message) }
+  }
+  return {
+    deal: () => act('deal_round', { p_code: code, p_secret: secret() }),
+    guess: target => act('submit_guess', { p_code: code, p_secret: secret(), p_target: target }),
+    expire: () => act('expire_round', { p_code: code, p_secret: secret() }),
+    setRounds: rounds => act('set_rounds', { p_code: code, p_secret: secret(), p_rounds: rounds }),
+    setTimer: seconds => act('set_timer', { p_code: code, p_secret: secret(), p_seconds: seconds }),
+    leave: () => {
+      closed = true
+      clearInterval(poll)
+      document.removeEventListener('visibilitychange', onShow)
+      window.removeEventListener('pageshow', onShow)
+      try { channel?.unsubscribe() } catch {}
+      rpc('leave_room', { p_code: code, p_secret: secret() }).catch(() => {})
+    },
+  }
 }
 
 export function host(name, onView, onError) {
-  const conns = {}, ids = {}
-  let g = { ...newGame(), players: [{ id: 'host', name, score: 0, online: true }] }
-  let code = '', peer, closed = false, tries = 0
-
-  const push = () => {
-    if (closed || !peer?.open) return
-    onView({ ...viewFor(g, 'host'), code, isHost: true })
-    for (const [id, c] of Object.entries(conns)) {
-      try { c.send({ view: { ...viewFor(g, id), code } }) } catch {}
-    }
-  }
-  const setOnline = (id, online) => { g = { ...g, players: g.players.map(p => p.id === id ? { ...p, online } : p) } }
-
+  let room
   const boot = async () => {
-    code = newCode()
-    const opts = await peerOpts()
-    if (closed) return
-    peer = new Peer(PREFIX + code, opts)
-    peer.on('open', push)
-    peer.on('disconnected', () => { if (!closed) try { peer.reconnect() } catch {} })
-    peer.on('error', e => {
-      if (closed) return
-      if (e.type === 'unavailable-id' && tries < 5) {
-        tries++
-        destroyPeer(peer)
-        boot()
-        return
-      }
-      closed = true
-      destroyPeer(peer)
-      onError(`Connection problem (${e.type}). Try again.`)
-    })
-    peer.on('connection', c => {
-      c.on('data', m => {
-        if (m?.type === 'join' && typeof m.key === 'string') {
-          let id = ids[m.key]
-          if (!g.players.some(p => p.id === id)) {
-            if (g.phase !== 'lobby') return c.send({ error: 'This game has already started.' })
-            if (g.players.length >= MAX) return c.send({ error: 'This room is full.' })
-            id = ids[m.key] = uuid()
-            g = { ...g, players: [...g.players, { id, name: String(m.name).slice(0, 16), score: 0, online: true }] }
-          }
-          conns[id] = c; c.id_ = id; setOnline(id, true); push()
-        }
-        if (m?.type === 'guess' && c.id_) { g = guess(g, c.id_, m.target); push() }
-      })
-      c.on('error', () => {})
-      c.on('close', () => {
-        const id = c.id_
-        if (!id || conns[id] !== c) return
-        delete conns[id]
-        if (g.phase === 'lobby') g = { ...g, players: g.players.filter(p => p.id !== id) }
-        else setOnline(id, false)
-        push()
-      })
-    })
+    try {
+      const view = await rpc('create_room', { p_name: name, p_secret: secret() })
+      room = connect(view.code, name, onView, onError)
+      onView(view)
+    } catch (e) { onError(e.message) }
   }
   boot()
-
   return {
-    deal: () => { if (g.round >= ROUNDS && g.phase === 'result') g = { ...g, round: 0, players: g.players.map(p => ({ ...p, score: 0 })) }; g = deal(phase(g)); push() },
-    guess: t => { g = guess(g, 'host', t); push() },
-    leave: () => { closed = true; destroyPeer(peer) },
+    deal: () => room?.deal(),
+    guess: t => room?.guess(t),
+    expire: () => room?.expire(),
+    setRounds: n => room?.setRounds(n),
+    setTimer: n => room?.setTimer(n),
+    leave: () => room?.leave(),
   }
 }
 
 export function join(code, name, onView, onError) {
   code = normalizeCode(code)
-  let peer, c, closed = false, joined = false, attempts = 0, wait
-  const fail = message => {
-    if (closed) return
-    closed = true
-    clearTimeout(timer)
-    clearTimeout(wait)
-    destroyPeer(peer)
-    onError(message)
+  let room
+  const boot = async () => {
+    try {
+      const view = await rpc('join_room', { p_code: code, p_name: name, p_secret: secret() })
+      room = connect(code, name, onView, onError)
+      onView(view)
+    } catch (e) { onError(e.message) }
   }
-  const timer = setTimeout(() => {
-    if (joined || closed) return
-    fail('Could not connect to that room. Keep the host page open and try again.')
-  }, 22000)
-
-  const connect = () => {
-    if (closed || joined) return
-    attempts++
-    try { c?.close() } catch {}
-    c = peer.connect(PREFIX + code, CONNECT)
-    const mine = c
-    wait = setTimeout(() => {
-      if (closed || joined || mine !== c || mine.open) return
-      if (attempts < 3) return connect()
-      fail('Could not connect to that room. Keep the host page open and try again.')
-    }, 7000)
-    mine.on('open', () => {
-      if (closed || mine !== c) return
-      clearTimeout(wait)
-      mine.send({ type: 'join', name, key: secret() })
-    })
-    mine.on('data', m => {
-      if (m?.error) return fail(m.error)
-      joined = true
-      closed = false
-      clearTimeout(timer)
-      clearTimeout(wait)
-      onView(m.view)
-    })
-    mine.on('error', () => { if (!joined && attempts < 3) connect() })
-    mine.on('close', () => { if (!closed && joined) onError('Lost the room. Go back and join again.') })
-  }
-
-  const start = async () => {
-    const opts = await peerOpts()
-    if (closed) return
-    peer = new Peer(opts)
-    peer.on('open', () => { if (!closed) connect() })
-    peer.on('disconnected', () => { if (!closed) try { peer.reconnect() } catch {} })
-    peer.on('error', e => {
-      if (closed) return
-      fail(e.type === 'peer-unavailable' ? 'No room with that code. Check the host page is still open.' : `Connection problem (${e.type}). Try again.`)
-    })
-  }
-  start()
-
+  boot()
   return {
-    guess: target => c?.send({ type: 'guess', target }),
-    leave: () => { closed = true; clearTimeout(timer); clearTimeout(wait); try { c?.close() } catch {}; destroyPeer(peer) },
+    deal: () => room?.deal(),
+    guess: t => room?.guess(t),
+    expire: () => room?.expire(),
+    setRounds: n => room?.setRounds(n),
+    setTimer: n => room?.setTimer(n),
+    leave: () => room?.leave(),
   }
+}
+
+export function rejoin(onView, onError) {
+  const seat = savedSeat()
+  if (!seat.code || !seat.secret || !seat.name) {
+    onError('No saved seat to rejoin.')
+    return { leave() {} }
+  }
+  return join(seat.code, seat.name, onView, onError)
 }
