@@ -133,6 +133,7 @@ function App() {
       <button className="alt" onClick={shareInvite}>{navigator.share ? 'Share invite link' : 'Copy invite link'}</button>
       {copied && <p className="ok" role="status">{copied}</p>}
       <p>{players.length} of {MAX} players joined</p>
+      {isHost && <p>Keep this page open. Friends can join with the code or invite link.</p>}
     </> : <p>Round {round} of {ROUNDS}</p>}
     {phase === 'play' && <>
       <button className="chit" onClick={() => setFolded(!folded)}>

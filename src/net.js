@@ -23,6 +23,20 @@ export const codeFromInput = raw => {
 const secret = () => { let k = sessionStorage.getItem('key'); if (!k) sessionStorage.setItem('key', k = crypto.randomUUID()); return k }
 const phase = g => g.phase === 'play' ? { ...g, round: g.round - 1 } : g // a redeal keeps the round number
 
+function iceServers() {
+  const servers = [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun.cloudflare.com:3478' },
+  ]
+  const urls = String(import.meta.env.VITE_TURN_URL || '').split(',').map(s => s.trim()).filter(Boolean)
+  const username = import.meta.env.VITE_TURN_USERNAME
+  const credential = import.meta.env.VITE_TURN_CREDENTIAL
+  if (urls.length && username && credential) servers.push({ urls, username, credential })
+  return servers
+}
+const PEER_OPTS = { debug: 0, config: { iceServers: iceServers(), sdpSemantics: 'unified-plan' } }
+
 function destroyPeer(peer) {
   try { peer?.destroy() } catch {}
 }
@@ -43,7 +57,7 @@ export function host(name, onView, onError) {
 
   const boot = () => {
     code = newCode()
-    peer = new Peer(PREFIX + code)
+    peer = new Peer(PREFIX + code, PEER_OPTS)
     peer.on('open', push)
     peer.on('disconnected', () => { if (!closed) try { peer.reconnect() } catch {} })
     peer.on('error', e => {
@@ -72,6 +86,7 @@ export function host(name, onView, onError) {
         }
         if (m?.type === 'guess' && c.id_) { g = guess(g, c.id_, m.target); push() }
       })
+      c.on('error', () => {})
       c.on('close', () => {
         const id = c.id_
         if (!id || conns[id] !== c) return
@@ -93,37 +108,58 @@ export function host(name, onView, onError) {
 
 export function join(code, name, onView, onError) {
   code = normalizeCode(code)
-  let peer, c, closed = false, joined = false
-  const timer = setTimeout(() => {
-    if (joined || closed) return
-    closed = true
-    destroyPeer(peer)
-    onError('Could not reach that room. Check the code and try again.')
-  }, 10000)
-
-  peer = new Peer()
-  peer.on('open', () => {
-    if (closed) return
-    c = peer.connect(PREFIX + code, { reliable: true })
-    c.on('open', () => c.send({ type: 'join', name, key: secret() }))
-    c.on('data', m => {
-      if (m?.error) return onError(m.error)
-      joined = true
-      clearTimeout(timer)
-      onView(m.view)
-    })
-    c.on('close', () => { if (!closed && joined) onError('Lost the room. Go back and join again.') })
-  })
-  peer.on('error', e => {
+  let peer, c, closed = false, joined = false, attempts = 0, wait
+  const fail = message => {
     if (closed) return
     closed = true
     clearTimeout(timer)
+    clearTimeout(wait)
     destroyPeer(peer)
-    onError(e.type === 'peer-unavailable' ? 'No room with that code.' : `Connection problem (${e.type}). Try again.`)
+    onError(message)
+  }
+  const timer = setTimeout(() => {
+    if (joined || closed) return
+    fail('Could not connect to that room. Keep the host page open and try again.')
+  }, 22000)
+
+  const connect = () => {
+    if (closed || joined) return
+    attempts++
+    try { c?.close() } catch {}
+    c = peer.connect(PREFIX + code, { reliable: true })
+    const mine = c
+    wait = setTimeout(() => {
+      if (closed || joined || mine !== c || mine.open) return
+      if (attempts < 3) return connect()
+      fail('Could not connect to that room. Keep the host page open and try again.')
+    }, 7000)
+    mine.on('open', () => {
+      if (closed || mine !== c) return
+      clearTimeout(wait)
+      mine.send({ type: 'join', name, key: secret() })
+    })
+    mine.on('data', m => {
+      if (m?.error) return fail(m.error)
+      joined = true
+      closed = false
+      clearTimeout(timer)
+      clearTimeout(wait)
+      onView(m.view)
+    })
+    mine.on('error', () => { if (!joined && attempts < 3) connect() })
+    mine.on('close', () => { if (!closed && joined) onError('Lost the room. Go back and join again.') })
+  }
+
+  peer = new Peer(PEER_OPTS)
+  peer.on('open', () => { if (!closed) connect() })
+  peer.on('disconnected', () => { if (!closed) try { peer.reconnect() } catch {} })
+  peer.on('error', e => {
+    if (closed) return
+    fail(e.type === 'peer-unavailable' ? 'No room with that code. Check the host page is still open.' : `Connection problem (${e.type}). Try again.`)
   })
 
   return {
     guess: target => c?.send({ type: 'guess', target }),
-    leave: () => { closed = true; clearTimeout(timer); try { c?.close() } catch {}; destroyPeer(peer) },
+    leave: () => { closed = true; clearTimeout(timer); clearTimeout(wait); try { c?.close() } catch {}; destroyPeer(peer) },
   }
 }
