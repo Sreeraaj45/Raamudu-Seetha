@@ -17,16 +17,17 @@ export function assignRoles(ids, prevRoles = {}, random = Math.random) {
     order = shuffle(base, random)
     if (fits(order)) return Object.fromEntries(ids.map((id, i) => [id, order[i]]))
   }
-  for (let step = 0; step < ids.length; step++) {
-    order = order.slice(1).concat(order[0])
-    if (fits(order)) return Object.fromEntries(ids.map((id, i) => [id, order[i]]))
+  if (ids.some(id => prevRoles[id] != null)) {
+    const prev = ids.map(id => prevRoles[id])
+    const shift = 1 + Math.floor(random() * (ids.length - 1))
+    return Object.fromEntries(ids.map((id, i) => [id, prev[(i + shift) % ids.length]]))
   }
   return Object.fromEntries(ids.map((id, i) => [id, order[i]]))
 }
 
 export function deal(g, random = Math.random) {
   if (g.players.length < MIN) return g
-  const prev = g.round > 0 ? g.roles || {} : {}
+  const prev = g.roles && Object.keys(g.roles).length ? g.roles : {}
   const roles = assignRoles(g.players.map(p => p.id), prev, random)
   const ramudu = g.players.find(p => roles[p.id] === 0).id
   const seetha = g.players.find(p => roles[p.id] === 1).id

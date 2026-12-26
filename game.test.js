@@ -51,6 +51,13 @@ test('no player keeps the same role next round', () => {
     game = { ...game, phase: 'result' }
   }
 })
+test('a new game still changes every role from the last round', () => {
+  let game = deal({ ...newGame(), rounds: 3, players: seated(['a', 'b', 'c']) })
+  for (let i = 0; i < 2; i++) game = deal({ ...game, phase: 'result' })
+  const last = { ...game.roles }
+  game = deal({ ...game, phase: 'result', round: 0, roles: last })
+  for (const id of ['a', 'b', 'c']) assert.notEqual(game.roles[id], last[id])
+})
 test('three players do not keep the leftover chit', () => {
   let game = deal({ ...newGame(), players: seated(['a', 'b', 'c']) })
   const leftover = holder(game, 2)
