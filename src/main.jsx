@@ -243,16 +243,16 @@ function App() {
       const at = live.findIndex(p => p.id === view.turn)
       return at >= 0 && live.length ? live[(at + 1) % live.length] : passTo
     })()
-    const tableTitle = phase === 'result' ? (result?.winner ? `${nameOf(result.winner)} wins!` : `${nameOf(result?.loser)} is out`)
-      : mine?.out ? 'You’re out'
+    const showOver = phase === 'result' && round >= rounds
+    const leaders = players.filter(p => p.score === Math.max(...players.map(p => p.score)))
+    const tableTitle = phase === 'result' ? (showOver ? (leaders.length > 1 ? 'It’s a tie!' : `${leaders[0].name} wins!`) : `${nameOf(result?.shower || view.shower)} called SHOW`)
       : phase === 'lobby' ? (view.showCategory || 'Animals')
       : phase === 'react' ? `${nameOf(view.shower)} called SHOW`
       : myTurn ? (chosen ? `Pass ${chosen}` : 'Choose a chit to pass')
       : `${nameOf(view.turn) || 'Someone'} is passing`
-    const tableHint = phase === 'lobby' ? `${players.length} of ${SHOW_MAX} at the table`
+    const tableHint = phase === 'lobby' ? `${players.length} of ${SHOW_MAX} at the table · ${rounds} rounds`
       : phase === 'react' ? (left != null ? `${left} seconds to react` : 'React now')
-      : phase === 'result' ? (result?.winner ? 'Last player at the table' : 'Next round deals one name fewer')
-      : mine?.out ? 'Watching the rest of the round'
+      : phase === 'result' ? (showOver ? 'Highest score after every round' : `Round ${round} of ${rounds} scored`)
       : myTurn ? (turnPassTo ? `Clockwise to ${turnPassTo.name} ↻` : 'Pass clockwise')
       : turnPassTo ? `Then clockwise to ${turnPassTo.name}`
       : 'Wait for your turn'
@@ -276,7 +276,7 @@ function App() {
           </div>
           <div className="desktools">
             <button type="button" className="desklink" onClick={shareInvite}>{navigator.share ? 'Share' : 'Copy link'}</button>
-            <span>{phase === 'lobby' ? 'Lobby' : `Round ${round}`} · {view.code}</span>
+            <span>{phase === 'lobby' ? 'Lobby' : `Round ${round} of ${rounds}`} · {view.code}</span>
           </div>
         </header>
         {error && <p className="desknote" role="alert">{error}</p>}
@@ -308,10 +308,14 @@ function App() {
               </label>
               <button type="button" className="deskghost" onClick={() => room.current.showSetup(null, custom.split(','))}>Use custom names</button>
             </>}
-          </div> : <p className="desknote">{view.showCategory || 'Animals'} · waiting to start</p>}
+            <div className="deskrounds">{ROUND_CHOICES.map(n =>
+              <button key={n} type="button" className={rounds === n ? '' : 'deskghost'} onClick={() => room.current.setRounds(n)}>{n}</button>)}</div>
+          </div> : <p className="desknote">{view.showCategory || 'Animals'} · {rounds} rounds · waiting to start</p>}
           {view.showCategory === 'Custom' && <p className="desknames">{(view.showNames || []).join(', ')}</p>}
           {view.showCategory !== 'Custom' && names.length > 0 && <p className="desknames">{names.slice(0, Math.max(players.length, SHOW_MIN)).join(', ')}</p>}
         </>}
+        {phase === 'result' && <ol className="deskscores">{[...players].sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)).map(p =>
+          <li key={p.id}><span>{p.name}</span><b>{p.gained ? `+${p.gained}` : '+0'}</b><em>{p.score}</em></li>)}</ol>}
         {phase === 'play' && !mine?.out && <div className={'deskhand' + (hand.length > 4 ? ' many' : '')}>{hand.map((card, i) =>
           <button key={i + '-' + card} type="button" className={'deskchit' + (slot === i ? ' on' : '') + (counts[card] === 1 ? ' odd' : '')} disabled={!myTurn} aria-pressed={slot === i} onClick={() => setSlot(i)}>
             <i />
@@ -327,8 +331,8 @@ function App() {
             <button type="button" className="deskghost" disabled={!canShow(hand)} onClick={() => room.current.showCall()}>SHOW</button>
           </>}
           {phase === 'react' && !mine?.out && <button type="button" className="deskreact" disabled={mine?.reacted} onClick={() => room.current.showReact()}>{mine?.reacted ? 'Reacted' : 'REACT'}</button>}
-          {phase === 'result' && isHost && !result?.winner && <button type="button" onClick={() => room.current.showNext()}>Next round</button>}
-          {phase === 'result' && isHost && result?.winner && <button type="button" onClick={() => room.current.showRestart()}>Play again</button>}
+          {phase === 'result' && isHost && !showOver && <button type="button" onClick={() => room.current.showNext()}>Next round</button>}
+          {phase === 'result' && isHost && showOver && <button type="button" onClick={() => room.current.showRestart()}>Play again</button>}
           {phase === 'result' && !isHost && <p className="desknote">Waiting for the host.</p>}
           {isHost && phase !== 'lobby' && <button type="button" className="deskghost" onClick={() => confirm('Return everyone to the lobby?') && room.current.showRestart()}>Restart game</button>}
         </div>
