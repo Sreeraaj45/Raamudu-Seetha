@@ -1,6 +1,6 @@
 export const MIN = 3, MAX = 10, ROUNDS = 5
 export const ROUND_CHOICES = [3, 5, 7, 10]
-export const TIMER_CHOICES = [30, 60, 90, 120]
+export const TIMER_CHOICES = [15, 20, 30, 60, 90, 120]
 const POINTS = [1000, 0, 900, 800, 700, 600, 500, 400, 300, 100] // same order as cast.json
 export const newGame = () => ({ phase: 'lobby', round: 0, rounds: ROUNDS, timer: 60, players: [], roles: {}, result: null, lastRamudu: null, lastSeetha: null })
 
@@ -9,27 +9,27 @@ const shuffle = (items, random) => {
   for (let i = next.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [next[i], next[j]] = [next[j], next[i]] }
   return next
 }
-const pick = (items, random) => items[Math.floor(random() * items.length)]
-
-export function pickRamudu(players, lastRamudu, random = Math.random) {
-  const eligible = players.filter(p => p.id !== lastRamudu)
-  const pool = eligible.length ? eligible : players
-  const fewest = Math.min(...pool.map(p => p.ramuduCount || 0))
-  return pick(pool.filter(p => (p.ramuduCount || 0) === fewest), random).id
-}
-export function pickSeetha(players, ramuduId, lastSeetha, random = Math.random) {
-  let eligible = players.filter(p => p.id !== ramuduId && p.id !== lastSeetha)
-  if (!eligible.length) eligible = players.filter(p => p.id !== ramuduId)
-  return pick(eligible, random).id
+export function assignRoles(ids, prevRoles = {}, random = Math.random) {
+  const base = ids.map((_, i) => i)
+  const fits = order => ids.every((id, i) => prevRoles[id] == null || order[i] !== prevRoles[id])
+  let order = base
+  for (let attempt = 0; attempt < 80; attempt++) {
+    order = shuffle(base, random)
+    if (fits(order)) return Object.fromEntries(ids.map((id, i) => [id, order[i]]))
+  }
+  for (let step = 0; step < ids.length; step++) {
+    order = order.slice(1).concat(order[0])
+    if (fits(order)) return Object.fromEntries(ids.map((id, i) => [id, order[i]]))
+  }
+  return Object.fromEntries(ids.map((id, i) => [id, order[i]]))
 }
 
 export function deal(g, random = Math.random) {
   if (g.players.length < MIN) return g
-  const ramudu = pickRamudu(g.players, g.lastRamudu, random)
-  const seetha = pickSeetha(g.players, ramudu, g.lastSeetha, random)
-  const rest = shuffle(g.players.filter(p => p.id !== ramudu && p.id !== seetha).map(p => p.id), random)
-  const roles = { [ramudu]: 0, [seetha]: 1 }
-  rest.forEach((id, i) => { roles[id] = i + 2 })
+  const prev = g.round > 0 ? g.roles || {} : {}
+  const roles = assignRoles(g.players.map(p => p.id), prev, random)
+  const ramudu = g.players.find(p => roles[p.id] === 0).id
+  const seetha = g.players.find(p => roles[p.id] === 1).id
   return {
     ...g, phase: 'play', round: g.round + 1, result: null, roles, lastRamudu: ramudu, lastSeetha: seetha,
     players: g.players.map(p => p.id === ramudu ? { ...p, ramuduCount: (p.ramuduCount || 0) + 1 } : p),

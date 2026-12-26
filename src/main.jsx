@@ -149,16 +149,14 @@ function App() {
   const over = phase === 'result' && round >= rounds
   const sorted = [...players].sort((a, b) => b.score - a.score)
   const seetha = players.find(p => p.role === 1)
-  const invite = inviteLink(view.code)
   const canDeal = players.length >= MIN && timer && (phase !== 'lobby' || rounds)
   return <main>
     <div className="topbar">
       <button className="back" onClick={() => history.state?.rs ? history.back() : leave()}>Back</button>
+      <button className="copytop" onClick={shareInvite}>{navigator.share ? 'Share' : 'Copy link'}</button>
       <button className="codechip" onClick={async () => setCopied(await copyText(view.code) ? 'Room code copied' : view.code)}>{view.code}</button>
     </div>
     {error && <p role="alert">{error}</p>}
-    <p className="invite">{invite}</p>
-    <button className="alt" onClick={shareInvite}>{navigator.share ? 'Share invite link' : 'Copy invite link'}</button>
     {copied && <p className="ok" role="status">{copied}</p>}
 
     {phase === 'lobby' && <>
@@ -167,11 +165,14 @@ function App() {
         <p>Rounds</p>
         <div>{ROUND_CHOICES.map(n => <button key={n} className={rounds === n ? '' : 'alt'} onClick={() => room.current.setRounds(n)}>{n}</button>)}</div>
         <p>Guess timer</p>
-        <div>{TIMER_CHOICES.map(n => <button key={n} className={timer === n ? '' : 'alt'} onClick={() => room.current.setTimer(n)}>{n}s</button>)}</div>
+        <div className="timers">{TIMER_CHOICES.map(n => <button key={n} className={timer === n ? '' : 'alt'} onClick={() => room.current.setTimer(n)}>{n}s</button>)}</div>
       </div> : <p>{rounds} rounds · {timer}s to guess</p>}
     </>}
 
-    {phase !== 'lobby' && <p className="roundline">Round {round} of {rounds}{phase === 'play' && left != null ? ` · ${left}s` : ''}</p>}
+    {phase === 'play' && left != null && <div className="roundtimer" style={{ '--p': timer ? Math.max(0, Math.min(100, left / timer * 100)) : 0 }} aria-label={`${left} seconds left`}>
+      <span>{left}</span>
+    </div>}
+    {phase !== 'lobby' && <p className="roundline">Round {round} of {rounds}</p>}
 
     {phase === 'play' && <>
       <button className="chit" onClick={() => setChitOpen(!(chitOpen ?? me === ramudu))}>
@@ -195,7 +196,7 @@ function App() {
     {phase === 'result' && result && !result.right && seetha && <p className="flip">{seetha.name} is Seetha. 0 → 1000</p>}
     {phase === 'result' && isHost && !over && <div className="presets">
       <p>Guess timer for the next round</p>
-      <div>{TIMER_CHOICES.map(n => <button key={n} className={timer === n ? '' : 'alt'} onClick={() => room.current.setTimer(n)}>{n}s</button>)}</div>
+      <div className="timers">{TIMER_CHOICES.map(n => <button key={n} className={timer === n ? '' : 'alt'} onClick={() => room.current.setTimer(n)}>{n}s</button>)}</div>
     </div>}
     {phase === 'result' && isHost && over && <div className="presets">
       <p>Rounds for the next game</p>

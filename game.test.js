@@ -34,8 +34,31 @@ test('previous Seetha is not Seetha again', () => {
 test('every other player can be chosen as Ramudu', () => {
   const seen = new Set()
   for (let i = 0; i < 80; i++) {
-    const next = deal({ ...newGame(), phase: 'result', lastRamudu: 'a', players: seated(['a', 'b', 'c']) })
+    const start = deal({ ...newGame(), players: seated(['a', 'b', 'c']) })
+    const last = holder(start, 0)
+    const next = deal({ ...start, phase: 'result' })
+    assert.notEqual(holder(next, 0), last)
     seen.add(holder(next, 0))
   }
-  assert.deepEqual([...seen].sort(), ['b', 'c'])
+  assert.ok(seen.size >= 2)
+})
+test('no player keeps the same role next round', () => {
+  let game = deal({ ...newGame(), players: seated(['a', 'b', 'c', 'd']) })
+  for (let i = 0; i < 24; i++) {
+    const prev = { ...game.roles }
+    game = deal({ ...game, phase: 'result' })
+    for (const id of ['a', 'b', 'c', 'd']) assert.notEqual(game.roles[id], prev[id])
+    game = { ...game, phase: 'result' }
+  }
+})
+test('three players do not keep the leftover chit', () => {
+  let game = deal({ ...newGame(), players: seated(['a', 'b', 'c']) })
+  const leftover = holder(game, 2)
+  let moved = false
+  for (let i = 0; i < 12; i++) {
+    game = deal({ ...game, phase: 'result' })
+    if (holder(game, 2) !== leftover) moved = true
+    game = { ...game, phase: 'result' }
+  }
+  assert.equal(moved, true)
 })
