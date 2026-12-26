@@ -1,0 +1,18 @@
+body{margin:0;background:#23163a;color:#fff;font:500 17px 'Baloo Tammudu 2',sans-serif;text-align:center}
+main{max-width:390px;margin:auto;padding:24px;display:flex;flex-direction:column;gap:14px}
+h1,h2,p{margin:0;line-height:1.35}
+label{display:flex;flex-direction:column;text-align:left}
+input,button{font:700 18px 'Baloo Tammudu 2',sans-serif;border-radius:14px;min-height:52px;border:2px solid #ffb627;padding:0 16px}
+input{background:#fff3d6;color:#2a1a3e}
+button{background:#ffb627;color:#2a1a3e;cursor:pointer}
+button:disabled{opacity:.6}
+.alt{background:transparent;color:#ffb627}
+.duo{display:flex;justify-content:center;gap:12px}
+.code{font-size:48px;letter-spacing:8px;font-weight:800;color:#ffb627;border:2px dashed #ffb627;border-radius:18px}
+.chit{background:#fff3d6;min-height:290px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px}
+.chit b{font-size:28px}.chit big{font-size:40px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+ul{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:8px}
+li{display:flex;align-items:center;gap:12px;background:#382659;border-radius:14px;padding:8px 14px;text-align:left}
+li span:nth-child(2){flex:1}
+.badge{width:42px;height:42px;border-radius:50%;background:#ffb627;color:#2a1a3e;display:flex;align-items:center;justify-content:center}
