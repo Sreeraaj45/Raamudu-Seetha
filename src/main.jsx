@@ -26,8 +26,11 @@ async function copyText(text) {
   return ok
 }
 
+const storeGet = key => { try { return sessionStorage.getItem(key) } catch { return '' } }
+const storeSet = (key, value) => { try { sessionStorage.setItem(key, value) } catch {} }
+
 function App() {
-  const [name, setName] = useState(() => sessionStorage.getItem('name') || '')
+  const [name, setName] = useState(() => storeGet('name') || '')
   const [code, setCode] = useState(() => codeFromInput(new URLSearchParams(location.search).get('room') || ''))
   const [view, setView] = useState(null)
   const [error, setError] = useState('')
@@ -66,7 +69,7 @@ function App() {
     const roomCode = codeFromInput(code)
     if (!player) return setError('Enter your name first.')
     if (!create && roomCode.length !== 6) return setError('Enter the 6-character room code.')
-    sessionStorage.setItem('name', player)
+    storeSet('name', player)
     setCode(roomCode)
     setError('')
     setBusy(true)
@@ -110,7 +113,7 @@ function App() {
   if (!view) return <main>
     <div className="duo"><Avatar role={0} size={110} /><Avatar role={1} size={110} /></div>
     <h1>రాముడు సీత<br />Ramudu Seetha</h1>
-    <label>Your name<input value={name} maxLength={16} onChange={e => { setName(e.target.value); sessionStorage.setItem('name', e.target.value) }} /></label>
+    <label>Your name<input value={name} maxLength={16} onChange={e => { setName(e.target.value); storeSet('name', e.target.value) }} /></label>
     <button disabled={busy} onClick={() => start(true)}>{busy ? 'Please wait…' : 'Create room'}</button>
     <label>Room code<input value={code} maxLength={120} autoCapitalize="characters" autoCorrect="off" spellCheck="false"
       onChange={e => setCode(e.target.value)} onBlur={() => setCode(codeFromInput(code))} /></label>

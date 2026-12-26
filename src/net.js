@@ -20,22 +20,53 @@ export const codeFromInput = raw => {
   } catch {}
   return normalizeCode(text)
 }
-const secret = () => { let k = sessionStorage.getItem('key'); if (!k) sessionStorage.setItem('key', k = crypto.randomUUID()); return k }
+const storeGet = key => { try { return sessionStorage.getItem(key) } catch { return null } }
+const storeSet = (key, value) => { try { sessionStorage.setItem(key, value) } catch {} }
+const uuid = () => crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('')
+const secret = () => { let k = storeGet('key'); if (!k) storeSet('key', k = uuid()); return k }
 const phase = g => g.phase === 'play' ? { ...g, round: g.round - 1 } : g // a redeal keeps the round number
+const CONNECT = { reliable: true, serialization: 'json' }
 
-function iceServers() {
-  const servers = [
-    { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' },
-    { urls: 'stun:stun.cloudflare.com:3478' },
-  ]
+const STUN = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun.cloudflare.com:3478' },
+]
+let turnCache = null
+
+function envTurn() {
   const urls = String(import.meta.env.VITE_TURN_URL || '').split(',').map(s => s.trim()).filter(Boolean)
   const username = import.meta.env.VITE_TURN_USERNAME
   const credential = import.meta.env.VITE_TURN_CREDENTIAL
-  if (urls.length && username && credential) servers.push({ urls, username, credential })
-  return servers
+  return urls.length && username && credential ? { urls, username, credential } : null
 }
-const PEER_OPTS = { debug: 0, config: { iceServers: iceServers(), sdpSemantics: 'unified-plan' } }
+
+async function fetchTurn() {
+  const fromEnv = envTurn()
+  if (fromEnv) return fromEnv
+  if (turnCache && Date.now() < turnCache.exp) return turnCache.server
+  const ac = new AbortController()
+  const wait = setTimeout(() => ac.abort(), 4000)
+  try {
+    const cred = await fetch('https://turn.elixir-webrtc.org/?service=turn&username=ramudu', { method: 'POST', signal: ac.signal }).then(r => r.ok ? r.json() : null)
+    const urls = cred?.uris || cred?.urls
+    if (!urls || !cred.username || !(cred.password || cred.credential)) return null
+    const server = { urls, username: cred.username, credential: cred.password || cred.credential }
+    turnCache = { server, exp: Date.now() + Math.max(60, Number(cred.ttl) || 600) * 1000 - 60000 }
+    return server
+  } catch {
+    return null
+  } finally {
+    clearTimeout(wait)
+  }
+}
+
+async function peerOpts() {
+  const iceServers = [...STUN]
+  const turn = await fetchTurn()
+  if (turn) iceServers.push(turn)
+  return { debug: 0, config: { iceServers, sdpSemantics: 'unified-plan' } }
+}
 
 function destroyPeer(peer) {
   try { peer?.destroy() } catch {}
@@ -55,9 +86,11 @@ export function host(name, onView, onError) {
   }
   const setOnline = (id, online) => { g = { ...g, players: g.players.map(p => p.id === id ? { ...p, online } : p) } }
 
-  const boot = () => {
+  const boot = async () => {
     code = newCode()
-    peer = new Peer(PREFIX + code, PEER_OPTS)
+    const opts = await peerOpts()
+    if (closed) return
+    peer = new Peer(PREFIX + code, opts)
     peer.on('open', push)
     peer.on('disconnected', () => { if (!closed) try { peer.reconnect() } catch {} })
     peer.on('error', e => {
@@ -79,7 +112,7 @@ export function host(name, onView, onError) {
           if (!g.players.some(p => p.id === id)) {
             if (g.phase !== 'lobby') return c.send({ error: 'This game has already started.' })
             if (g.players.length >= MAX) return c.send({ error: 'This room is full.' })
-            id = ids[m.key] = crypto.randomUUID()
+            id = ids[m.key] = uuid()
             g = { ...g, players: [...g.players, { id, name: String(m.name).slice(0, 16), score: 0, online: true }] }
           }
           conns[id] = c; c.id_ = id; setOnline(id, true); push()
@@ -126,7 +159,7 @@ export function join(code, name, onView, onError) {
     if (closed || joined) return
     attempts++
     try { c?.close() } catch {}
-    c = peer.connect(PREFIX + code, { reliable: true })
+    c = peer.connect(PREFIX + code, CONNECT)
     const mine = c
     wait = setTimeout(() => {
       if (closed || joined || mine !== c || mine.open) return
@@ -150,13 +183,18 @@ export function join(code, name, onView, onError) {
     mine.on('close', () => { if (!closed && joined) onError('Lost the room. Go back and join again.') })
   }
 
-  peer = new Peer(PEER_OPTS)
-  peer.on('open', () => { if (!closed) connect() })
-  peer.on('disconnected', () => { if (!closed) try { peer.reconnect() } catch {} })
-  peer.on('error', e => {
+  const start = async () => {
+    const opts = await peerOpts()
     if (closed) return
-    fail(e.type === 'peer-unavailable' ? 'No room with that code. Check the host page is still open.' : `Connection problem (${e.type}). Try again.`)
-  })
+    peer = new Peer(opts)
+    peer.on('open', () => { if (!closed) connect() })
+    peer.on('disconnected', () => { if (!closed) try { peer.reconnect() } catch {} })
+    peer.on('error', e => {
+      if (closed) return
+      fail(e.type === 'peer-unavailable' ? 'No room with that code. Check the host page is still open.' : `Connection problem (${e.type}). Try again.`)
+    })
+  }
+  start()
 
   return {
     guess: target => c?.send({ type: 'guess', target }),
