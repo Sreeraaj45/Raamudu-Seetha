@@ -6,6 +6,9 @@ export const inviteLink = code => {
   const url = new URL(location.href)
   url.search = ''
   url.hash = ''
+  if ((url.hostname === 'localhost' || url.hostname === '127.0.0.1') && typeof __LAN_HOST__ === 'string' && __LAN_HOST__) {
+    url.hostname = __LAN_HOST__
+  }
   url.searchParams.set('room', normalizeCode(code))
   return url.toString()
 }
@@ -20,7 +23,10 @@ export const codeFromInput = raw => {
 const storeGet = key => { try { return localStorage.getItem(key) } catch { return '' } }
 const storeSet = (key, value) => { try { localStorage.setItem(key, value) } catch {} }
 const storeDel = key => { try { localStorage.removeItem(key) } catch {} }
-const uuid = () => crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('')
+const uuid = () => {
+  try { if (crypto.randomUUID) return crypto.randomUUID() } catch {}
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('')
+}
 export const savedSeat = () => ({ name: storeGet('rs-name'), code: storeGet('rs-room'), secret: storeGet('rs-secret') })
 export const rememberName = name => storeSet('rs-name', name)
 const secret = () => { let k = storeGet('rs-secret'); if (!k) storeSet('rs-secret', k = uuid()); return k }
